@@ -1,0 +1,1338 @@
+openapi: 3.1.0
+info:
+    version: '1.0.0'
+    title: 'Job Ad API'
+    description: Manage job advertisements and related operations.
+
+externalDocs:
+    description: Architectural service specification
+    url: https://cv-library.atlassian.net/wiki/spaces/AS/pages/3977740309/Job+Ad+Service+Specification
+servers: []
+
+tags:
+    - name: Infrastructure
+      description: Operational endpoints not providing direct functionality
+    - name: Jobs
+      description: Jobs, distinct from Job Ads (excluding the campaign information)
+    - name: Campaigns
+      description: Campaigns and their settings, targeting one or more jobs
+    - name: Publish
+      description: Endpoint for publishing Jobs
+
+paths:
+    '/jobs':
+        post:
+            tags:
+                - Jobs
+            summary: Create a new job.
+            description: |
+                Create a new job associated with the provided Campaign hash. If no Campaign hash is provided, a default (organic)
+                campaign will be created and the job associated with it.
+            security:
+                - BearerAuth: ['admin', 'user']
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CreateJob'
+            responses:
+                '201':
+                    description: Job created successfully
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Job'
+                '400':
+                    $ref: '#/components/responses/BadRequest'
+                '401':
+                    description: Unauthorized access.
+                '403':
+                    description: Forbidden access
+                '404':
+                    $ref: '#/components/responses/NotFoundException'
+                '422':
+                    $ref: '#/components/responses/UnprocessableEntity'
+                '500':
+                    description: Internal server error.
+        get:
+            tags:
+                - Jobs
+            summary: List jobs.
+            description: Retrieve a list of jobs.
+            security:
+                - BearerAuth: ['admin', 'user']
+            responses:
+                '200':
+                    description: List of jobs retrieved successfully.
+                '400':
+                    description: Invalid query parameters.
+                '401':
+                    description: Unauthorized access.
+                '403':
+                    description: Forbidden access
+                '500':
+                    description: Internal server error.
+
+    '/jobs/{jobHash}':
+        get:
+            tags:
+                - Jobs
+            summary: Retrieve a job by its hash.
+            description: Fetch the details of a job using its unique identifier (job_hash).
+            parameters:
+                - name: jobHash
+                  in: path
+                  required: true
+                  description: Unique identifier for the job.
+                  schema:
+                      type: string
+            security:
+                - BearerAuth: ['admin', 'user']
+            responses:
+                '200':
+                    description: Job retrieved successfully.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/responses/Job'
+                '400':
+                    description: Invalid job hash supplied.
+                '401':
+                    description: Unauthorized access.
+                '403':
+                    description: Forbidden access
+                '404':
+                    description: Job not found.
+                '500':
+                    description: Internal server error.
+        delete:
+            tags:
+                - Jobs
+            summary: Archive a job.
+            description: Remove a job from the system, marking it as archived.
+            parameters:
+                - name: jobHash
+                  in: path
+                  required: true
+                  description: Unique identifier for the job.
+                  schema:
+                      type: string
+            security:
+                - BearerAuth: ['admin', 'user']
+            responses:
+                '204':
+                    description: Job deleted successfully.
+                '400':
+                    description: Invalid job hash supplied.
+                '401':
+                    description: Unauthorized access.
+                '403':
+                    description: Forbidden access
+                '404':
+                    description: Job not found.
+                '500':
+                    description: Internal server error.
+        put:
+            tags:
+                - Jobs
+            summary: Update an existing job.
+            description: Update the details of an existing job identified by its jobHash.
+            parameters:
+                - name: jobHash
+                  in: path
+                  required: true
+                  schema:
+                      $ref: '#/components/schemas/JobHash'
+            operationId: updateJob
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/UpdateJob'
+            security:
+                - BearerAuth: ['admin', 'user']
+            responses:
+                '200':
+                    description: Job updated
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Job'
+                '400':
+                    $ref: '#/components/responses/BadRequest'
+                '401':
+                    description: Unauthorized access.
+                '403':
+                    description: Forbidden access
+                '404':
+                    $ref: '#/components/responses/NotFoundException'
+                '422':
+                    $ref: '#/components/responses/UnprocessableEntity'
+                '500':
+                    description: Internal server error.
+
+    '/campaigns':
+        get:
+            tags:
+                - Campaigns
+            summary: List campaigns.
+            description: Retrieve a list of campaigns.
+            parameters:
+                - name: feed_hash
+                  in: query
+                  required: false
+                  description: Filter campaigns by feed hash.
+                  schema:
+                      $ref: '#/components/schemas/FeedHash'
+            security:
+                - BearerAuth: ['admin', 'user']
+            responses:
+                '200':
+                    $ref: '#/components/responses/Campaigns'
+                '401':
+                    description: Unauthorized access.
+                '403':
+                    description: Forbidden access
+                '422':
+                    description: Unprocessable Entity.
+        post:
+            tags:
+                - Campaigns
+            summary: Create a new campaign.
+            description: Create a new advertising campaign for job postings.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CreateCampaign'
+            security:
+                - BearerAuth: ['admin', 'user']
+            responses:
+                '201':
+                    description: Campaign created successfully.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Campaign'
+                '400':
+                    description: Invalid input data.
+                '401':
+                    description: Unauthorized access.
+                '403':
+                    description: Forbidden access
+                '422':
+                    description: Unprocessable Entity.
+                '500':
+                    description: Internal server error.
+
+    '/campaigns/{campaignHash}':
+        delete:
+            tags:
+                - Campaigns
+            description: Remove a campaign from the system by marking it as `closed`
+            parameters:
+                - name: campaignHash
+                  in: path
+                  required: true
+                  schema:
+                      $ref: '#/components/schemas/CampaignHash'
+            security:
+                - BearerAuth: ['admin', 'user']
+            responses:
+                '204':
+                    description: Campaign deleted successfully.
+                '401':
+                    description: Unauthorized access.
+                '403':
+                    description: Forbidden access.
+                '404':
+                    $ref: '#/components/responses/NotFoundException'
+                '500':
+                    description: Internal server error.
+        get:
+            tags:
+                - Campaigns
+            summary: Retrieve a campaign by its hash.
+            description: Fetch the details of a campaign using its unique identifier (campaign_hash).
+            parameters:
+                - name: campaignHash
+                  in: path
+                  required: true
+                  schema:
+                      $ref: '#/components/schemas/CampaignHash'
+            security:
+                - BearerAuth: ['admin', 'user']
+            responses:
+                '200':
+                    description: Campaign retrieved successfully.
+                    $ref: '#/components/responses/Campaign'
+                '400':
+                    description: Invalid campaign hash supplied.
+                '403':
+                    description: Forbidden access
+                '401':
+                    description: Unauthorized access.
+                '404':
+                    description: Campaign not found.
+                    $ref: '#/components/responses/NotFoundException'
+                '500':
+                    description: Internal server error.
+
+        put:
+            tags:
+                - Campaigns
+            summary: Update an existing campaign.
+            description: Update the details of an existing campaign identified by its campaign_hash.
+            parameters:
+                - name: campaignHash
+                  in: path
+                  required: true
+                  description: Unique identifier for the campaign.
+                  schema:
+                      $ref: '#/components/schemas/CampaignHash'
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/UpdateCampaign'
+            security:
+                - BearerAuth: ['admin', 'user']
+            responses:
+                '200':
+                    description: Campaign updated successfully
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Campaign'
+                '400':
+                    $ref: '#/components/responses/BadRequest'
+                '401':
+                    description: Unauthorized access
+                '403':
+                    description: Forbidden access
+                '404':
+                    $ref: '#/components/responses/NotFoundException'
+                '422':
+                    $ref: '#/components/responses/UnprocessableEntity'
+                '500':
+                    description: Internal server error.
+
+    '/publish/{hash}':
+        post:
+            tags:
+                - Publish
+            summary: Publish a job.
+            description: |
+                Publish a job to make it searchable as long as the campaign is active.
+            parameters:
+                - name: hash
+                  in: path
+                  required: true
+                  description: Unique identifier for the job to be published.
+                  schema:
+                      $ref: '#/components/schemas/JobHash'
+            security:
+                - BearerAuth: ['admin', 'user']
+            responses:
+                '200':
+                    description: Published successfully
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Publish'
+                '400':
+                    $ref: '#/components/responses/BadRequest'
+                '401':
+                    description: Unauthorized access
+                '403':
+                    description: Forbidden access
+                '404':
+                    $ref: '#/components/responses/NotFoundException'
+                '422':
+                    $ref: '#/components/responses/UnprocessableEntity'
+                '500':
+                    description: Internal server error.
+
+    '/evaluate':
+        post:
+            summary: Evaluate filters.
+            description: |
+                Evaluate a set of filters against a collection of jobs. Note that this
+                endpoint relies on Jobs having already been ingested from a feed.
+            requestBody:
+                $ref: '#/components/requestBodies/FilterEvaluationRequest'
+            security:
+                - BearerAuth: ['admin', 'user']
+            responses:
+                '200':
+                    $ref: '#/components/responses/FilterEvaluationResponse'
+                '400':
+                    $ref: '#/components/responses/BadRequest'
+                '401':
+                    description: Unauthorized access
+                '403':
+                    description: Forbidden access
+                '422':
+                    $ref: '#/components/responses/UnprocessableEntity'
+                '500':
+                    description: Internal server error.
+
+components:
+    schemas:
+        AccountHash:
+            type: string
+            description: Identifier for the account this campaign belongs to.
+            pattern: '^account.[a-zA-Z0-9]+$'
+            examples:
+                - 'account.EwcCbQHXdSFyskN8It6BsgVPJvr'
+
+        Boost:
+            type: object
+            description: Boost details for the campaign.
+            properties:
+                paid:
+                    type: number
+                    format: float
+                    default: 1.0
+                    readOnly: true
+                    description: |
+                        Paid boost factor for this campaign. This is a multiplier modified by the Job Ad service. Currently we do
+                        not support any paid boosts so this will always be 1.0.
+                performance:
+                    type: number
+                    format: float
+                    readOnly: true
+                    description: Performance boost factor for this campaign. This is a multiplier modified by the Pacing service.
+            required:
+                - paid
+                - performance
+
+        Budget:
+            type: object
+            description: Budget details for the campaign.
+            properties:
+                type:
+                    type: string
+                    enum: ['cpa', 'cpc', 'organic', 'duration']
+                    description: Type of budget (e.g., cost per application, cost per click).
+                source:
+                    description: |
+                        A secondary identifier for organisations, generated with a random KSUID on org creation. Used as a reference
+                        for other services such as the ledger actions are associated with "accounts", organisations being one such
+                        type of account.
+                    type: string
+                    pattern: '^account.[a-zA-Z0-9]+$'
+                    examples:
+                        - 'account.EwcCbQHXdSFyskN8It6BsgVPJvr'
+                target:
+                    type: number
+                    format: integer
+                    description: Target event count (e.g., number of applications or clicks).
+                bid:
+                    type: number
+                    format: float
+                    description: Bid amount per event (e.g., per application or click).
+                range_from:
+                    type: number
+                    format: float
+                    minimum: 0.0
+                    default: 0.0
+                range_to:
+                    type: number
+                    format: float
+                    minimum: 0.0
+                    default: 0.0
+                daily_cap:
+                    type:
+                        - integer
+                        - 'null'
+                    minimum: 0
+                    default: 0
+            required:
+                - type
+
+        Campaign:
+            type: object
+            allOf:
+                - $ref: '#/components/schemas/CampaignIDs'
+                - $ref: '#/components/schemas/CampaignData'
+
+        CampaignData:
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: Name of the campaign.
+                duration:
+                    $ref: '#/components/schemas/Duration'
+                budget:
+                    $ref: '#/components/schemas/Budget'
+                boost:
+                    $ref: '#/components/schemas/Boost'
+                priority:
+                    type: integer
+                    minimum: 0
+                    default: 0
+                    description: Priority level of the campaign.
+                state:
+                    type: string
+                    enum: ['active', 'paused', 'inactive', 'closed']
+                    description: Current state of the campaign.
+                type:
+                    oneOf:
+                        - type: 'null'
+                        - type: string
+                          enum:
+                              - feed
+                              - manual
+                    default: null
+                application_flow:
+                    type: string
+                    default: ''
+                    description: Application flow identifier
+                pacing_strategy:
+                    oneOf:
+                        - type: 'null'
+                        - type: string
+                          enum:
+                              - slow
+                              - balanced
+                              - fast
+                    default: null
+                feed_source:
+                    type:
+                        - string
+                        - 'null'
+                    default: null
+                auto_pause:
+                    type: boolean
+                    default: false
+                auto_pause_threshold:
+                    oneOf:
+                        - type: 'null'
+                        - type: number
+                          format: float
+                          minimum: 0.0
+                          maximum: 1.0
+                    default: null
+                filter_job_location:
+                    type: array
+                    items:
+                        type: string
+                    default: []
+                filter_job_location_type:
+                    oneOf:
+                        - type: 'null'
+                        - $ref: '#/components/schemas/CampaignFilterIncludeExclude'
+                    default: null
+                filter_job_title:
+                    type: array
+                    items:
+                        type: string
+                    default: []
+                filter_job_title_type:
+                    oneOf:
+                        - type: 'null'
+                        - $ref: '#/components/schemas/CampaignFilterIncludeExclude'
+                    default: null
+                filter_job_type:
+                    type: array
+                    items:
+                        type: string
+                    default: []
+                filter_job_type_type:
+                    oneOf:
+                        - type: 'null'
+                        - $ref: '#/components/schemas/CampaignFilterIncludeExclude'
+                    default: null
+                filter_budget_type:
+                    oneOf:
+                        - type: 'null'
+                        - type: string
+                          enum:
+                              - cpc
+                              - cpa
+                    default: null
+            required:
+                - name
+                - duration
+                - budget
+                - boost
+                - state
+                - type
+                - application_flow
+                - priority
+                - pacing_strategy
+                - feed_source
+                - auto_pause
+                - auto_pause_threshold
+                - filter_job_location
+                - filter_job_location_type
+                - filter_job_title
+                - filter_job_title_type
+                - filter_job_type
+                - filter_job_type_type
+                - filter_budget_type
+
+        CampaignHash:
+            type: string
+            description: Unique identifier for the campaign.
+            pattern: '^campaign.[a-zA-Z0-9]+$'
+            examples:
+                - 'campaign.EwcCbQHXdSFyskN8It6BsgVPJvr'
+
+        CampaignIDs:
+            type: object
+            properties:
+                hash:
+                    type: string
+                    description: Unique identifier for the campaign.
+                account_hash:
+                    $ref: '#/components/schemas/AccountHash'
+            required:
+                - hash
+                - account_hash
+
+        Classification:
+            type: object
+            description: Classification details for the job.
+            properties:
+                name:
+                    type: string
+                    description: Name of the classification.
+                path:
+                    type: string
+                    description: Hierarchical path of the classification.
+            required:
+                - name
+                - path
+
+        Contact:
+            type: object
+            description: Contact details for the job posting.
+            properties:
+                name:
+                    type: string
+                    description: Name of the contact person.
+                email:
+                    type: string
+                    format: email
+                    description: Email address of the contact person.
+                phone:
+                    type: string
+                    description: Phone number of the contact person.
+            required:
+                - name
+
+        ContractType:
+            type: string
+            description: Type of contract.
+            enum:
+                - Temporary
+                - Permanent
+                - Contract
+                - Part Time
+
+        CampaignFilterIncludeExclude:
+            type: string
+            description: Specifies whether to include or exclude items in the filter.
+            enum:
+                - include
+                - exclude
+
+        CreateCampaign:
+            type: object
+            required:
+                - name
+                - duration
+                - budget
+                - boost
+                - state
+                - account_hash
+                - apply_flow
+                - type
+                - application_flow
+                - priority
+                - pacing_strategy
+                - feed_source
+                - auto_pause
+                - auto_pause_threshold
+                - filter_job_location
+                - filter_job_location_type
+                - filter_job_title
+                - filter_job_title_type
+                - filter_job_type
+                - filter_job_type_type
+                - filter_budget_type
+            properties:
+                name:
+                    type: string
+                    description: Name of the campaign.
+                duration:
+                    $ref: '#/components/schemas/Duration'
+                budget:
+                    $ref: '#/components/schemas/Budget'
+                boost:
+                    $ref: '#/components/schemas/Boost'
+                priority:
+                    type: integer
+                    minimum: 0
+                    default: 0
+                    description: Priority level of the campaign.
+                apply_flow:
+                    type: string
+                    deprecated: true
+                    description: To be replaced by application_flow.
+                account_hash:
+                    $ref: '#/components/schemas/AccountHash'
+                state:
+                    type: string
+                    enum:
+                        - active
+                        - inactive
+                        - paused
+                type:
+                    oneOf:
+                        - type: 'null'
+                        - type: string
+                          enum:
+                              - feed
+                              - manual
+                    default: null
+                application_flow:
+                    type: string
+                    default: ''
+                    description: Application flow identifier
+                pacing_strategy:
+                    oneOf:
+                        - type: 'null'
+                        - type: string
+                          enum:
+                              - slow
+                              - balanced
+                              - fast
+                    default: null
+                feed_source:
+                    type:
+                        - string
+                        - 'null'
+                    default: null
+                auto_pause:
+                    type: boolean
+                    default: false
+                auto_pause_threshold:
+                    oneOf:
+                        - type: 'null'
+                        - type: number
+                          format: float
+                          minimum: 0.0
+                          maximum: 1.0
+                    default: null
+                filter_job_location:
+                    type: array
+                    items:
+                        type: string
+                    default: []
+                filter_job_location_type:
+                    oneOf:
+                        - type: 'null'
+                        - $ref: '#/components/schemas/CampaignFilterIncludeExclude'
+                    default: null
+                filter_job_title:
+                    type: array
+                    items:
+                        type: string
+                    default: []
+                filter_job_title_type:
+                    oneOf:
+                        - type: 'null'
+                        - $ref: '#/components/schemas/CampaignFilterIncludeExclude'
+                    default: null
+                filter_job_type:
+                    type: array
+                    items:
+                        type: string
+                    default: []
+                filter_job_type_type:
+                    oneOf:
+                        - type: 'null'
+                        - $ref: '#/components/schemas/CampaignFilterIncludeExclude'
+                    default: null
+                filter_budget_type:
+                    oneOf:
+                        - type: 'null'
+                        - type: string
+                          enum:
+                              - cpc
+                              - cpa
+                    default: null
+
+        CreateJob:
+            type: object
+            properties:
+                poster_hash:
+                    $ref: '#/components/schemas/PosterHash'
+                account_hash:
+                    $ref: '#/components/schemas/AccountHash'
+            allOf:
+                - $ref: '#/components/schemas/JobData'
+            required:
+                - poster_hash
+                - account_hash
+
+        Date:
+            type: string
+            format: date
+            description: Date in YYYY-MM-DD format.
+            examples:
+                - '2023-10-15'
+
+        DateTime:
+            type: string
+            format: date-time
+            description: Date and time in ISO 8601 format.
+            examples:
+                - '2023-10-15T14:30:00Z'
+
+        DirectApply:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Identifier for the direct apply method.
+                url:
+                    type: string
+                    format: uri
+                    description: URL for direct application.
+                questions_url:
+                    type: string
+                    format: uri
+                    description: URL for application questions.
+            required:
+                - id
+                - url
+
+        Duration:
+            type: object
+            description: Duration details for the campaign.
+            properties:
+                start:
+                    type: string
+                    format: date-time
+                    description: Start date and time of the campaign.
+                end:
+                    type: string
+                    format: date-time
+                    description: End date and time of the campaign.
+            required:
+                - start
+                - end
+
+        External:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Identifier for the external system.
+                url:
+                    type: string
+                    format: uri
+                    description: Apply URL of the external system.
+            required:
+                - id
+
+        FeedHash:
+            type: string
+            description: Identifier for a feed. A KSUID.
+            pattern: '^feed.[a-zA-Z0-9]+$'
+            examples:
+                - 'feed.EwcCbQHXdSFyskN8It6BsgVPJvr'
+
+        Filters:
+            type: object
+            description: Filters to apply when selecting jobs for or from a feed.
+            properties:
+                contract:
+                    type: array
+                    items:
+                        type: string
+                    description: List of contract types to filter by (e.g., "permanent", "contract").
+                location:
+                    type: array
+                    items:
+                        type: string
+                    description: List of location hashes to match.
+                billing_model:
+                    type: array
+                    items:
+                        type: string
+                    description: List of billing models to filter by (e.g., "CPC", "CPA").
+                keywords:
+                    type: array
+                    items:
+                        type: string
+                    description: List of keywords to match in job titles or descriptions.
+
+        FilterEvaluation:
+            type: object
+            description: Result of evaluating filters against jobs.
+            properties:
+                matched_jobs:
+                    type: number
+                    description: Number of jobs that matched the provided filters.
+            required:
+                - matched_jobs
+
+        Job:
+            type: object
+            allOf:
+                - $ref: '#/components/schemas/JobIDs'
+                - $ref: '#/components/schemas/JobImmutable'
+                - $ref: '#/components/schemas/JobData'
+            properties:
+                state:
+                    type: string
+                    description: Current state of the job (e.g., draft, published, closed).
+                    examples:
+                        - draft
+
+        JobData:
+            type: object
+            properties:
+                title:
+                    type: string
+                    description: Title of the job.
+                description:
+                    type: string
+                    description: |
+                        Detailed description of the job (HTML).
+
+                        Any HTML supplied is sanitized and only a very limited number of simple tags are allowed, such as `<p>`. Forbidden tags and attributes are _removed_, so you will lose text that is wrapped in a banned tag.
+
+                        A complete list of permitted tags:
+
+                        - p
+                        - b / strong
+                        - i / em
+                        - ul / ol / li
+                apply_url:
+                    type: string
+                    format: uri
+                    description: URL where applicants can apply for the job. This should be our URL.
+                budget:
+                    $ref: '#/components/schemas/Budget'
+                classification:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/Classification'
+                company_name:
+                    type: string
+                    description: Name of the company advertising the job.
+                contact:
+                    $ref: '#/components/schemas/Contact'
+                contract:
+                    type: string
+                    enum: ['Permanent', 'Part Time', 'Contract', 'Temporary']
+                    description: Type of contract.
+                direct_apply:
+                    $ref: '#/components/schemas/DirectApply'
+                employer_name:
+                    type: string
+                    description: Name of the employer offering the job.
+                external:
+                    $ref: '#/components/schemas/External'
+                location:
+                    $ref: '#/components/schemas/Location'
+                logo:
+                    $ref: '#/components/schemas/Logo'
+                salary:
+                    $ref: '#/components/schemas/Salary'
+                skills:
+                    type: array
+                    items:
+                        type: string
+                    description: List of skills required for the job.
+                start_date:
+                    $ref: '#/components/schemas/Date'
+                    description: The date the job is set to start.
+                tags:
+                    type: array
+                    items:
+                        type: string
+                    description: |
+                        List of tags associated with the job. This is an expansion on the
+                        'flags' field used in the legacy schema where each tag is a simple
+                        string value. However, in the new schema tags have a wider scope than
+                        flags as they influence more than just search filtering. For example,
+                        the `searchable` tag determines whether the Indexing service will
+                        index the job in the Search collection.
+
+                        All flags are tags, but not all tags are flags. The flags in the search
+                        collection may be a subset of the tags stored with the job.
+                    examples:
+                        - featured
+                        - remote
+                        - searchable
+                metadata:
+                    $ref: '#/components/schemas/JobMetadata'
+            required:
+                - title
+                - description
+                - contract
+                - salary
+                - location
+                - metadata
+
+        JobHash:
+            type: string
+            description: Unique identifier for the job.
+            pattern: '^job.[a-zA-Z0-9]+$'
+            examples:
+                - 'job.EwcCbQHXdSFyskN8It6BsgVPJvr'
+
+        JobIDs:
+            type: object
+            properties:
+                hash:
+                    type: string
+                    description: Unique identifier for the job.
+            required:
+                - hash
+
+        JobImmutable:
+            type: object
+            properties:
+                campaign:
+                    type: object
+                    description: Identifier for the associated campaign.
+                    $ref: '#/components/schemas/Campaign'
+                poster_hash:
+                    type: string
+                    description: Identifier for the user (or entity) who posted the job.
+            required:
+                - campaign
+                - poster_hash
+
+        JobMetadata:
+            type: object
+            properties:
+                signature:
+                    type: string
+                    description: Digital signature (aka fingerprint) for the job data.
+                created:
+                    type: string
+                    format: date-time
+                    description: Timestamp when the job was created.
+                    examples:
+                        - '2025-10-28T15:24:57+00:00'
+                updated:
+                    type: string
+                    format: date-time
+                    description: Timestamp when the job was last updated.
+                    examples:
+                        - '2025-10-28T15:26:47+00:00'
+
+        Location:
+            type: object
+            properties:
+                hash:
+                    type: string
+                    description: Unique identifier for the location.
+                    examples:
+                        - location.EyCwZtWmVwwM4txyY4PKWbubkJ9
+                hierarchy:
+                    type: array
+                    items:
+                        type: string
+                    description: |
+                        The hierarchical representation of the location. The hierarchy is
+                        ordered from the most specific to the most general location.
+                    examples:
+                        - cambridge:
+                          values:
+                              - 'location.EyCwZtWmVwwM4txyY4PKWbubkJ9' # Cambridge
+                              - 'location.EyCwZtWmVwwM4txyY4PKWbubkJ8' # Cambridgeshire
+                              - 'location.EyCwZtWmVwwM4txyY4PKWbubkJ7' # East of England
+                              - 'location.EyCwZtWmVwwM4txyY4PKWbubkJ6' # United Kingdom
+                name:
+                    type: string
+                    readOnly: true
+                    description: Canonical name of the location (e.g., city, state).
+                display:
+                    type: string
+                    readOnly: true
+                    description: Display name of the location.
+                city:
+                    type: string
+                    readOnly: true
+                    description: City name.
+                state:
+                    type: string
+                    readOnly: true
+                    description: State or province name.
+                postcode:
+                    type: string
+                    readOnly: true
+                    description: Postal code.
+                country:
+                    type: string
+                    readOnly: true
+                    description: Country name.
+                latitude:
+                    type: number
+                    format: float
+                    readOnly: true
+                    description: Latitude coordinate.
+                longitude:
+                    type: number
+                    format: float
+                    readOnly: true
+                    description: Longitude coordinate.
+                catchment:
+                    type: string
+                    enum: ['point', 'regionwide', 'nationwide']
+                    description: Catchment area of the location.
+            required:
+                - hash
+
+        Logo:
+            type: object
+            properties:
+                url:
+                    type: string
+                    format: uri
+                    description: URL of the logo image.
+                alt_text:
+                    type: string
+                    description: Alternative text for the logo image.
+                path:
+                    type: string
+                    description: Path of the logo image in storage.
+                hash:
+                    type: string
+                    description: Unique identifier for the logo image.
+            required:
+                - url
+
+        PosterHash:
+            type: string
+            description: A unique identifier for the job poster. This may either be a user hash
+            pattern: '^user.[a-zA-Z0-9]+$'
+            examples:
+                - 'user.EwcCbQHXdSFyskN8It6BsgVPJvr'
+
+        Publish:
+            type: object
+            properties:
+                state:
+                    type: string
+                    enum:
+                        - published
+                        - archived
+                    examples:
+                        - published
+
+        Salary:
+            type: object
+            properties:
+                currency:
+                    type: string
+                    description: Currency of the salary (e.g., USD, EUR).
+                    examples:
+                        - GBP
+                period:
+                    $ref: '#/components/schemas/SalaryPeriod'
+                min:
+                    type: number
+                    format: float
+                    description: Minimum salary.
+                    examples:
+                        - 10000.00
+                max:
+                    type: number
+                    format: float
+                    description: Maximum salary.
+                    examples:
+                        - 20000.00
+                displayed:
+                    type: boolean
+                    default: false
+                    description: Whether the salary is displayed publicly.
+                benefits:
+                    type: string
+                    description: Description of additional benefits.
+                description:
+                    type: string
+                    description: Description of the salary.
+            required:
+                - currency
+                - period
+
+        SalaryPeriod:
+            description: |
+                The length of time over which a given job salary amount is paid.
+            type: string
+            default: annum
+            enum:
+                - hour
+                - day
+                - week
+                - month
+                - annum
+
+        UpdateCampaign:
+            type: object
+            required:
+                - duration
+                - budget
+                - status
+            properties:
+                duration:
+                    $ref: '#/components/schemas/Duration'
+                budget:
+                    $ref: '#/components/schemas/Budget'
+                state:
+                    type: string
+                    enum: ['active', 'inactive', 'paused']
+                    examples:
+                        - active
+
+        UpdateJob:
+            type: object
+            allOf:
+                - $ref: '#/components/schemas/JobData'
+            properties:
+                state:
+                    type: string
+                    enum:
+                        - draft
+                        - published
+                    examples:
+                        - published
+
+    requestBodies:
+        FilterEvaluationRequest:
+            description: Request body for evaluating filters against jobs.
+            required: true
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        properties:
+                            feed_hash:
+                                $ref: '#/components/schemas/FeedHash'
+                            filters:
+                                $ref: '#/components/schemas/Filters'
+                        required:
+                            - feed_hash
+                            - filters
+
+    responses:
+        Campaign:
+            description: Campaign response.
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Campaign'
+
+        Campaigns:
+            description: List of Campaigns.
+            content:
+                application/json:
+                    schema:
+                        type: array
+                        items:
+                            $ref: '#/components/schemas/Campaign'
+
+        FilterEvaluationResponse:
+            description: Response for filter evaluation.
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/FilterEvaluation'
+
+        Job:
+            description: JobAd response.
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Job'
+        Jobs:
+            description: List of Jobs.
+            content:
+                application/json:
+                    schema:
+                        type: array
+                        items:
+                            $ref: '#/components/schemas/Job'
+
+        BadRequest:
+            description: Invalid input data
+            content:
+                application/problem+json:
+                    schema:
+                        $ref: './openapi/standards/problem-details.v1.yaml#/components/schemas/MalformedRequest'
+                    examples:
+                        bad_request:
+                            value:
+                                type: '/problems/malformed-request'
+                                title: 'Invalid Request'
+                                details: 'Other invalid request'
+                                status: 400
+
+        NotFoundException:
+            description: Record not found
+            content:
+                application/problem+json:
+                    schema:
+                        $ref: './openapi/standards/problem-details.v1.yaml#/components/schemas/ApiProblem'
+                    examples:
+                        job_not_found:
+                            value:
+                                type: '/problems/job-not-found'
+                                title: 'Job not found'
+                                details: 'Job not found'
+                                status: 404
+                        campaign_not_found:
+                            value:
+                                type: '/problems/campaign-not-found'
+                                title: 'Campaign not found'
+                                details: 'campaign not found'
+                                status: 404
+                        location_not_found:
+                            value:
+                                type: '/problems/location-not-found'
+                                title: 'Location not found'
+                                details: 'Location hash: <location.hash>'
+                                status: 404
+
+        UnprocessableEntity:
+            description: Unprocessable Entity
+            content:
+                application/problem+json:
+                    schema:
+                        $ref: './openapi/standards/problem-details.v1.yaml#/components/schemas/InvalidRequest'
+                    examples:
+                        invalid_request:
+                            value:
+                                type: '/problems/invalid-request'
+                                title: 'Validations failed'
+                                details: 'See more under `violations` key'
+                                errors:
+                                    propertyPath: 'title'
+                                    message: 'This value should be of type string'
+                                status: 422
+
+    securitySchemes:
+        BearerAuth:
+            type: http
+            scheme: bearer
+
+security:
+    - BearerAuth:
+          - user
+          - admin

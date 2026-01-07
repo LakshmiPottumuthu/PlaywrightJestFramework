@@ -1,0 +1,127 @@
+openapi: '3.1.0'
+info:
+    version: '1.0'
+    title: Problem Details for HTTP APIs
+    description: |
+        A reusable set of schemas for our usage of https://www.rfc-editor.org/rfc/rfc9457.html
+externalDocs:
+    url: https://www.rfc-editor.org/rfc/rfc9457.html
+
+components:
+    schemas:
+        ApiProblem:
+            type: object
+            required:
+                - type
+                - title
+            properties:
+                type:
+                    type: string
+                    pattern: "^/problems/[a-z0-9\\-/]+$"
+                    description: |
+                        We use relative URIs for now as this provides us a relatively simple unique identifier. 
+
+                        For example, `/problems/missing-authentication` would be equivalent to
+                        e.g. `https://files.eks.resume-library.com/problems/missing-authentication`. However there is no need
+                        for these to be resolvable at this time.
+
+                        For consistency, a suggested structure for these URLs is: `/[{domain}/]{specific-problem}` where
+                        the domain can be omitted if this problem might occur in several domains and services.
+
+                    externalDocs:
+                        url: https://www.rfc-editor.org/rfc/rfc4151.html
+                    examples:
+                        - '/problems/missing-authentication'
+                        - '/problems/candidate-not-found'
+                        - '/problems/user-not-found'
+                        - '/problems/document-not-found'
+                        - '/problems/critiques/partner-criteria-not-met'
+                        - '/problems/settings/invalid-setting-value'
+                title:
+                    type: string
+                    description: A human-readable error description without sensitive information or debugging detail
+                traceId:
+                    type: string
+                    description: |
+                        As and when it is available and appropriate, an OpenTelemetry trace id allowing us to debug issues
+                    examples:
+                        - d994e46ef37cf512facd96c4bcbe6e60
+        Unauthorised:
+            allOf:
+                - $ref: '#/components/schemas/ApiProblem'
+                - type: object
+                  properties:
+                      type:
+                          enum:
+                              - '/problems/missing-authentication'
+                              - '/problems/invalid-jwt'
+        Forbidden:
+            allOf:
+                - $ref: '#/components/schemas/ApiProblem'
+                - type: object
+                  properties:
+                      type:
+                          const: '/problems/forbidden'
+
+        TooManyRequests:
+            allOf:
+                - $ref: '#/components/schemas/ApiProblem'
+                - type: object
+                  properties:
+                      type:
+                          const: '/problems/too-many-requests'
+        InvalidRequest:
+            allOf:
+                - $ref: '#/components/schemas/ApiProblem'
+                - properties:
+                      type:
+                          const: /problems/invalid-request
+        MalformedRequest:
+            allOf:
+                - $ref: '#/components/schemas/ApiProblem'
+                - properties:
+                      type:
+                          const: /problems/malformed-request
+
+    responses:
+        UnauthorisedErrorResponse:
+            description: Unauthorised
+            content:
+                application/problem+json:
+                    schema:
+                        $ref: '#/components/schemas/Unauthorised'
+                    examples:
+                        missing_auth:
+                            summary: Missing authentication
+                            value:
+                                type: '/problems/missing-authentication'
+                                title: Missing authentication
+                        invalid_jwt:
+                            summary: Invalid JWT
+                            value:
+                                type: '/problems/invalid-jwt'
+                                title: Invalid JWT Token
+        ForbiddenResponse:
+            description: Unauthorised
+            content:
+                application/problem+json:
+                    schema:
+                        $ref: '#/components/schemas/Forbidden'
+                    examples:
+                        forbidden:
+                            summary: Authenticated, but action is not allowed
+                            value:
+                                type: '/problems/forbidden'
+                                title: Forbidden
+        TooManyRequestsResponse:
+            description: Too Many Requests
+            content:
+                application/problem+json:
+                    schema:
+                        $ref: '#/components/schemas/TooManyRequests'
+                    examples:
+                        too_many_requests:
+                            summary: Too Many Requests
+                            value:
+                                type: '/problems/too-many-requests'
+                                title: Too Many Requests

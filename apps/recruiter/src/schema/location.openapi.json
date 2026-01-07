@@ -1,0 +1,816 @@
+{
+    "openapi": "3.1.0",
+    "info": {
+        "version": "1.0.0",
+        "title": "Locations API",
+        "description": "This Service is responsible for maintaining location data, geocoding and reverse geocoding.\n"
+    },
+    "servers": [
+        {
+            "url": "https://locations.resumelibrary.com/api/v1",
+            "description": "Production server."
+        }
+    ],
+    "paths": {
+        "/location/{location_hash}": {
+            "get": {
+                "summary": "Lookup a known location",
+                "deprecated": false,
+                "description": "This endpoint will receive a location hash and return that location. It will be on the endpoint /location/{location_hash}",
+                "operationId": "get-location-location_hash",
+                "tags": [],
+                "parameters": [
+                    {
+                        "name": "location_hash",
+                        "in": "path",
+                        "description": "",
+                        "required": true,
+                        "example": "",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "$ref": "#/components/responses/LocationResponse"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {}
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": []
+            }
+        },
+        "/location/{location_hash}/hierarchy": {
+            "get": {
+                "summary": "Get location hierarchy",
+                "deprecated": false,
+                "description": "Returns a list of locations representing the hierarchical path of a given location.  The first element is the requested location itself, followed by its parent locations in ascending order (e.g., city → county → region → country).  Depending on the location type, the hierarchy may start at a higher level (e.g., region → country) if no lower-level entities exist.",
+                "operationId": "get-location-location_hash-hierarchy",
+                "tags": [],
+                "parameters": [
+                    {
+                        "name": "location_hash",
+                        "in": "path",
+                        "description": "",
+                        "required": true,
+                        "example": "location.2wUVHGjloJ978c1Dyg4lmMZLdUY",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "$ref": "#/components/responses/LocationHierarchyResponse"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {}
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": []
+            }
+        },
+        "/search": {
+            "get": {
+                "summary": "Find a location",
+                "description": "This is our most generic search. It will be `/search` you will pass it a query `?q=<string>` and it will perform an open search on the provider. You should also be able to pass it a `limit=<num>` to the limit the results. It should also be able to receive an optional `&county=<string>`  value to limit results to a known country.\n\nAll places returned should be added to our local DB (if they haven't been already).",
+                "operationId": "get-search",
+                "parameters": [
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "description": "The value to search",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "country",
+                        "in": "query",
+                        "description": "Limit results to a country",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "example": "US"
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "description": "Limit the results to a given number",
+                        "required": false,
+                        "schema": {
+                            "type": "number"
+                        },
+                        "example": 10
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "$ref": "#/components/responses/LocationCollectionResponse"
+                    },
+                    "406": {
+                        "description": "Validation Error"
+                    }
+                }
+            }
+        },
+        "/suggest": {
+            "get": {
+                "summary": "Get auto suggest values",
+                "deprecated": false,
+                "description": "Auto suggest is an attempt at suggesting place names, there requests will not pass to our provide and instead will perform a lookup directly on our elastic search instance. We should return the results form elastic verbatim. The endpoint for this search will be `/suggest?q=`\n\n- An option value of `&country=<string>`  should be passable, when given\n  it should use a filter on the elastic search index to limit results to\n  the given country.\n- An optional `&type=<string>` parameter allows filtering by multiple\n  location types (comma-separated). If not provided, results will\n  include all location types.",
+                "operationId": "get-suggest",
+                "parameters": [
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "description": "The string to search",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "country",
+                        "in": "query",
+                        "description": "An optional country to limit results to",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "description": "Limit the results to a given number",
+                        "required": false,
+                        "schema": {
+                            "type": "number"
+                        },
+                        "example": 3
+                    },
+                    {
+                        "name": "type",
+                        "in": "query",
+                        "description": "An optional filter to limit results to specific location types.",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "example": "state,city"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "$ref": "#/components/responses/LocationCollectionResponse"
+                    },
+                    "406": {
+                        "description": "Validation Error"
+                    }
+                }
+            }
+        },
+        "/postcode": {
+            "get": {
+                "summary": "Lookup a postcode",
+                "deprecated": false,
+                "description": "This endpoint will only lookup postcodes, it will be on /postcode it will also receive a query ?q=<string>  and it will search for postcodes only using our postcodes index on elastic. It should returns the results verbatim.",
+                "operationId": "get-postcode",
+                "parameters": [
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "description": "The value to search",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "country",
+                        "in": "query",
+                        "description": "An optional value to limit postcodes to a given country",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "$ref": "#/components/responses/PostcodeCollectionResponse"
+                    },
+                    "406": {
+                        "description": "Validation Error"
+                    }
+                }
+            }
+        },
+        "/reverse": {
+            "get": {
+                "summary": "Gets a location from lat, long.",
+                "deprecated": false,
+                "description": "",
+                "operationId": "get-reverse",
+                "parameters": [
+                    {
+                        "name": "long",
+                        "in": "query",
+                        "description": "The longitude to lookup.",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "lat",
+                        "in": "query",
+                        "description": "The latitude to lookup.",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "country",
+                        "in": "query",
+                        "description": "An optional country to limit searches too",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "zoom",
+                        "in": "query",
+                        "description": "An optional zoom to better refine the search.",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "default": 18,
+                            "minimum": 0,
+                            "maximum": 18
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "$ref": "#/components/responses/LocationResponse"
+                    },
+                    "406": {
+                        "description": "Validation Error"
+                    }
+                }
+            }
+        },
+        "/batch": {
+            "post": {
+                "summary": "Create a batch job",
+                "deprecated": false,
+                "description": "The batch endpoint will take a file hash then fetch and parse that file into locations. Upon receiving the file hash, it will create a job in our jobs table with the status `scheduled`  and return the hash of that job. There will be an additional endpoint to fetch the status of a job and then a further endpoint to fetch the results from a job, this endpoint should be paginated and limited to 500 records per page.\n\nOnce a job has been added to the jobs table, it should also dispatch a job to our queue, that job should fetch the file from our files service, update the status of the job to `processing`  and then for each row in our file add a another job to our queue to process that line, such that every line in a CSV or JSON file we fetch gets its own job. When all the jobs are complete we should update the status of the job in our database to `complete` . When each job has parsed its row, it should update the completed or failed values for the job, it should also add an entry to the `job_record`  table with the id of the location and the id of the job.\n\nThe endpoint to fetch results for a job should only return results when the status of the job is `complete`\n\nWhen a batch job is created we should trigger the event `location.batch.scheduled`  with the job hash and the file hash in the payload. When an event starts it should trigger the `location.batch.started`  event with the job hash and file hash in the payload. When a row job parses a location it should trigger the event `location.batch.tick`  with the job hash and the location_hash of the location it created (of fetched), if a parse failed it should trigger the `location.batch.error` with the job hash and a reason as the payload. The reason should just be `row failed` . When the batch has finished processing it should dispatch the event `location.batch.completed`  with the job hash and file hash in the payload. If a job totally fails it should dispatch the event `location.batch.failed`  with the job hash and file hash in the payload. All events should also have a timestamp.\n\nWe will only parse files in CSV and JSON format. The CSV should contain a single column, with no header, with the values to lookup. The JSON should be a JSON array with one value per row of the array. If a job can’t be processed you should update the status of the job to `failed` .\n\nThis endpoint requires an Admin JWT\n",
+                "operationId": "post-batch",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/PostBatchRequestBody"
+                },
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Job"
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "description": "Not Acceptable",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {}
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": ["admin"]
+                    }
+                ]
+            }
+        },
+        "/batch/{job_hash}": {
+            "get": {
+                "summary": "Gets the status of a batch job",
+                "deprecated": false,
+                "description": "This requires an Admin JWT",
+                "operationId": "get-batch-job_hash",
+                "parameters": [
+                    {
+                        "name": "job_hash",
+                        "in": "path",
+                        "description": "",
+                        "required": true,
+                        "example": "",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Job"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {}
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": ["admin"]
+                    }
+                ]
+            }
+        },
+        "/batch/{job_hash}/results": {
+            "get": {
+                "summary": "Gets the parsed results for a job",
+                "deprecated": false,
+                "description": "This endpoint required an Admin JWT",
+                "operationId": "get-batch-job_hash-results",
+                "parameters": [
+                    {
+                        "name": "job_hash",
+                        "in": "path",
+                        "description": "",
+                        "required": true,
+                        "example": "",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "description": "Limit the results to a given number",
+                        "required": false,
+                        "example": 500,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "description": "Fetch results from a known page",
+                        "required": false,
+                        "example": 1,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "$ref": "#/components/responses/JobResultCollectionResponse"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {}
+                                }
+                            }
+                        }
+                    },
+                    "425": {
+                        "description": "Too Early (When status not completed)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {}
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": ["admin"]
+                    }
+                ]
+            }
+        }
+    },
+    "components": {
+        "requestBodies": {
+            "PostBatchRequestBody": {
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "required": ["file_hash"],
+                            "properties": {
+                                "file_hash": {
+                                    "type": "string",
+                                    "description": "The file hash of the file you wish to parse.",
+                                    "example": ""
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "responses": {
+            "JobResultCollectionResponse": {
+                "description": "Job, results, pagination info",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "job": {
+                                    "type": "object",
+                                    "$ref": "#/components/schemas/Job"
+                                },
+                                "results": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Location"
+                                    }
+                                },
+                                "total": {
+                                    "type": "integer",
+                                    "description": "The total number of rows this job created."
+                                },
+                                "limit": {
+                                    "type": "integer",
+                                    "description": "The limit per page of results"
+                                },
+                                "page": {
+                                    "type": "integer",
+                                    "description": "The current page of results."
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "LocationCollectionResponse": {
+                "description": "List of returned locations",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/components/schemas/Location"
+                            }
+                        }
+                    }
+                }
+            },
+            "LocationResponse": {
+                "description": "OK",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/Location"
+                        }
+                    }
+                }
+            },
+            "LocationHierarchyResponse": {
+                "description": "Returns a list of locations representing the hierarchical path of a given location.",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/components/schemas/Location"
+                            }
+                        },
+                        "example": [
+                            {
+                                "hash": "location.2wUVHGjloJ978c1Dyg4lmMZLdUe",
+                                "name": "Foo Town, Bar County, Baz Country",
+                                "display_name": "Foo Town",
+                                "address": {
+                                    "city": "Foo Town",
+                                    "county": "Bar County",
+                                    "street": "Corene Greens",
+                                    "postcode": "29527-0363",
+                                    "country": "Baz Country",
+                                    "country_code": "BZ"
+                                },
+                                "centroid": {
+                                    "long": -16.417929,
+                                    "lat": -16.785252
+                                },
+                                "bounding_box": [
+                                    {
+                                        "long": 25.774,
+                                        "lat": -80.19
+                                    },
+                                    {
+                                        "long": 18.466,
+                                        "lat": -66.118
+                                    },
+                                    {
+                                        "long": 32.321,
+                                        "lat": -64.757
+                                    },
+                                    {
+                                        "long": 25.774,
+                                        "lat": -80.19
+                                    }
+                                ],
+                                "type": "town",
+                                "meta": {
+                                    "capital_city": "0",
+                                    "population": "182643",
+                                    "importance": "6"
+                                }
+                            },
+                            {
+                                "hash": "location.2wUVHGjloJ978c1Dyg4lmMZLdUY",
+                                "name": "Bar County, Baz Country",
+                                "display_name": "Bar County",
+                                "address": {
+                                    "county": "Bar County",
+                                    "country": "Baz Country",
+                                    "country_code": "BZ"
+                                },
+                                "centroid": {
+                                    "long": 30.163123,
+                                    "lat": 158.822916
+                                },
+                                "bounding_box": [
+                                    {
+                                        "long": 25.774,
+                                        "lat": -80.19
+                                    },
+                                    {
+                                        "long": 18.466,
+                                        "lat": -66.118
+                                    },
+                                    {
+                                        "long": 32.321,
+                                        "lat": -64.757
+                                    },
+                                    {
+                                        "long": 25.774,
+                                        "lat": -80.19
+                                    }
+                                ],
+                                "type": "county",
+                                "meta": {
+                                    "capital_city": "0",
+                                    "population": "354641",
+                                    "importance": "6"
+                                }
+                            },
+                            {
+                                "hash": "location.2wUVHGjloJ978c1Dyg4lmMZLdUc",
+                                "name": "Baz Country",
+                                "display_name": "Baz Country",
+                                "address": {
+                                    "country": "Baz Country",
+                                    "country_code": "BZ"
+                                },
+                                "centroid": {
+                                    "long": 30.163123,
+                                    "lat": 158.822916
+                                },
+                                "bounding_box": [
+                                    {
+                                        "long": 25.774,
+                                        "lat": -80.19
+                                    },
+                                    {
+                                        "long": 18.466,
+                                        "lat": -66.118
+                                    },
+                                    {
+                                        "long": 32.321,
+                                        "lat": -64.757
+                                    },
+                                    {
+                                        "long": 25.774,
+                                        "lat": -80.19
+                                    }
+                                ],
+                                "type": "country",
+                                "meta": {
+                                    "capital_city": "0",
+                                    "population": "354641",
+                                    "importance": "6"
+                                }
+                            }
+                        ]
+                    }
+                }
+            },
+            "PostcodeCollectionResponse": {
+                "description": "OK",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["location_hash", "postcode", "country"],
+                                "properties": {
+                                    "location_hash": {
+                                        "type": "string",
+                                        "description": "The location hash of the postcode. E.g. `location.fnli43qutylkuqgtqkj`"
+                                    },
+                                    "postcode": {
+                                        "type": "string",
+                                        "description": "The postcode value. E.g. `KT22 7PA`"
+                                    },
+                                    "country": {
+                                        "type": "string",
+                                        "description": "The country of the postcode. E.g `GB`"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "schemas": {
+            "Job": {
+                "type": "object",
+                "required": ["hash", "file_hash", "status", "rows", "completed", "failed", "started_at", "finished_at"],
+                "properties": {
+                    "hash": {
+                        "type": "string",
+                        "description": "The hash of the job. E.g. `job.ughffkjhqwlkhklwejhjkl` "
+                    },
+                    "file_hash": {
+                        "type": "string",
+                        "description": "The hash of the file to parse. E.g. `file.qio4tuy4tq4i3lutqukgthjqk`"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["scheduled", "processing", "completed", "failed", "cancelled"]
+                    },
+                    "rows": {
+                        "type": "integer",
+                        "description": "The number of rows in the file. E.g. `5362`"
+                    },
+                    "completed": {
+                        "type": "integer",
+                        "description": "The number of rows that completed successfully. E.g. `3282`"
+                    },
+                    "failed": {
+                        "type": "integer",
+                        "description": "The number of rows that failed. E.g. `1243`"
+                    },
+                    "started_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "The time the job started processing."
+                    },
+                    "finished_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "The time the job completed processing."
+                    }
+                }
+            },
+            "Centroid": {
+                "$ref": "#/components/schemas/Point",
+                "description": "This is longitude and latitude of the location. E.g `-0.982374647,54.8373627`"
+            },
+            "Point": {
+                "title": "Point",
+                "type": "object",
+                "description": "A representation of a GeoPoint",
+                "required": ["long", "lat"],
+                "properties": {
+                    "long": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "The longitude (eastings) of the point. E.g. `-0.9736363`"
+                    },
+                    "lat": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "The latitude (nothing) of the point. E.g. `54.82374673`"
+                    }
+                }
+            },
+            "Location": {
+                "title": "Location",
+                "type": "object",
+                "description": "Our location object",
+                "required": ["hash", "name", "display_name", "centroid", "bounding_box", "type", "meta"],
+                "properties": {
+                    "hash": {
+                        "type": "string",
+                        "description": "The hash of the location. E.g. `location.nlqgtjkwtg843oylut43htuk`"
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "The name of the location. E.g. `Surrey`"
+                    },
+                    "display_name": {
+                        "type": "string",
+                        "description": "A longer more enriched version of the place name. E.g. `Surrey, United Kingdom`"
+                    },
+                    "address": {
+                        "type": "object",
+                        "description": "An optional full address object. May have `city` `state` `county` `street` `postcode` `country` `county_code` amoung others.",
+                        "properties": {}
+                    },
+                    "centroid": {
+                        "$ref": "#/components/schemas/Centroid"
+                    },
+                    "bounding_box": {
+                        "type": "array",
+                        "description": "This is an optional collection of points that form a box around the location.",
+                        "items": {
+                            "$ref": "#/components/schemas/Point"
+                        }
+                    },
+                    "type": {
+                        "type": "string",
+                        "description": "Details about the type of location. E.g. `city`",
+                        "enum": ["place", "postcode", "city", "town", "state", "county", "country"]
+                    },
+                    "meta": {
+                        "type": "object",
+                        "description": "Some locations will have a collection of additional meta information. These will be shown here."
+                    }
+                }
+            }
+        },
+        "securitySchemes": {
+            "BearerAuth": {
+                "type": "http",
+                "scheme": "bearer"
+            },
+            "QueryToken": {
+                "type": "apiKey",
+                "in": "query",
+                "name": "token"
+            }
+        }
+    },
+    "security": [
+        {
+            "BearerAuth": ["admin"]
+        }
+    ]
+}

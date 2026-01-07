@@ -1,0 +1,149 @@
+version: v2beta1
+name: recruiter-web
+
+pipelines:
+    # This is the pipeline for the main command: `devspace dev` (or `devspace run-pipeline dev`)
+    dev:
+        run: |-
+            run_dependencies --all       # 1. Deploy any projects this project needs (see "dependencies")
+            ensure_pull_secrets --all    # 2. Ensure pull secrets
+            create_deployments --all     # 3. Deploy Helm charts and manifests specified as "deployments"
+            start_dev app                # 4. Start dev mode "app" (see "dev" section)
+    # You can run this pipeline via `devspace deploy` (or `devspace run-pipeline deploy`)
+    deploy:
+        run: |-
+            run_dependencies --all                            # 1. Deploy any projects this project needs (see "dependencies")
+            ensure_pull_secrets --all                         # 2. Ensure pull secrets
+            build_images --all -t ${DOCKER_IMAGE_TAG}         # 3. Build, tag (git commit hash) and push all images (see "images")
+            create_deployments --all                          # 4. Deploy Helm charts and manifests specfied as "deployments"
+
+vars:
+    SERVICE: recruiter-web
+    DOCKER_SERVICE_NAME: recruiter
+    DOCKER_REPO: 243922221670.dkr.ecr.us-east-1.amazonaws.com/recruiter-dev/recruiter-web
+    DOCKER_IMAGE_TAG: recruiter-web-${DEVSPACE_GIT_COMMIT}-${DEVSPACE_TIMESTAMP}
+    HELM_REPO: oci://243922221670.dkr.ecr.us-east-1.amazonaws.com/charts
+
+images:
+    recruiter-web:
+        image: ${DOCKER_REPO}
+        dockerfile: docker/${DOCKER_SERVICE_NAME}/Dockerfile
+        context: .
+        rebuildStrategy: always
+        skipPush: false
+        tags:
+            - ${DOCKER_IMAGE_TAG}
+        docker:
+            useCli: true
+            args:
+                - '--no-cache'
+                - '--progress=plain'
+
+deployments:
+    app:
+        updateImageTags: false
+        helm:
+            chart:
+                name: ${HELM_REPO}/golem
+                version: 0.0.3
+            # Under `values` we can define the values for this Helm chart used during `helm install/upgrade`
+            # You may also use `valuesFiles` to load values from files, e.g. valuesFiles: ["values.yaml"]
+            values:
+                name: app
+                namespace: ${DEVSPACE_NAMESPACE}
+                image:
+                    name: test-${SERVICE}-app
+                    repository: ${DOCKER_REPO}
+                    tag: ${DOCKER_IMAGE_TAG}
+
+                service:
+                    name: ${SERVICE}
+                    type: ClusterIP
+                    port: 3000
+                    targetPort: 3000
+                    protocol: TCP
+                    overrideServiceName: true
+
+                ingress:
+                    enabled: true
+                    className: 'nginx'
+                    hosts:
+                        - host: ${DEVSPACE_NAMESPACE}.eks-staging.resume-library.com
+                          paths:
+                              - path: /
+                                pathType: Prefix
+
+                fullnameOverride: ${SERVICE}
+
+                resources:
+                    limits:
+                        memory: 1Gi
+                    requests:
+                        cpu: 250m
+                        memory: 1Gi
+
+                autoscaling:
+                    enabled: true
+                    minReplicas: 2
+                    maxReplicas: 10
+                    metrics:
+                        cpu:
+                            average: 50
+                        memory:
+                            average: 75
+
+                serviceAccount:
+                    create: true
+                    role: arn:aws:iam::243922221670:role/rl-eks-staging-secretsmanager
+
+                secrets:
+                    enabled: true
+                    env:
+                        rl-staging/eks/rl-eks-staging/NEXTAUTH-SECRET:
+                            auth_secret_frontend: AUTH_SECRET
+                        rl-staging/eks/rl-eks-staging/staging-authentication-users:
+                            frontend_auth_email: CANDIDATE_ADMIN_EMAIL
+                            frontend_auth_password: CANDIDATE_ADMIN_PASSWORD
+
+                env:
+                    API_AUTH_SERVICE_URL: http://recruiter-auth-service
+                    API_CANDIDATE_AUTH_SERVICE_URL: http://authentication-service.cvol
+                    API_JOB_ADS_URL: http://job-ads-service
+                    API_JOB_APPLICATIONS_URL: http://job-applications-service.cvol:8080/api/v1
+                    API_JOB_SEARCH_URL: http://job-search-service.cvol
+                    API_LOCATION_SERVICE_URL: http://locations-service.cvol
+                    API_ORGANISATIONS_SERVICE_URL: http://organisations-service
+                    API_LEDGER_SERVICE_URL: http://ledger-service:8080/api/v1
+                    API_DOCUMENTS_SERVICE_URL: http://documents-service.cvol
+                    API_FILES_SERVICE_URL: http://files-service.cvol
+                    API_FEEDS_SERVICE_URL: http://feed-configuration.cvol
+                    APP_BASE_URL: https://recruiter-web.eks-staging.resume-library.com
+                    NEXTAUTH_URL: https://recruiter-web.eks-staging.resume-library.com
+                    NEXT_PUBLIC_REDIRECT_SUPPORT_URL: https://www.resume-library.com
+                    NEXT_PUBLIC_CONTACT_EMAIL: info@resume-library.com
+                    NEXT_PUBLIC_CONTACT_EMAIL_SUBJECT: 'Site Support Enquiry'
+                    NEXT_PUBLIC_CONTACT_PHONE: '1-800-672-6706'
+                    NEXT_PUBLIC_POSTHOG_KEY: ${PUBLIC_POSTHOG_KEY}
+                    NEXT_PUBLIC_POSTHOG_HOST: 'https://eu.i.posthog.com'
+
+dev:
+    app:
+        imageSelector: ${DOCKER_REPO}
+        devImage: ghcr.io/loft-sh/devspace-containers/typescript:18-alpine
+        sync:
+            - path: ./
+              uploadExcludeFile: docker/${DOCKER_SERVICE_NAME}/.dockerignore
+        terminal:
+            command: sh -c "chmod +x ./devspace_start.sh && ./devspace_start.sh"
+        ssh:
+            enabled: true
+        proxyCommands:
+            - command: devspace
+            - command: kubectl
+            - command: helm
+            - command: pnpm
+            - gitCredentials: true
+        ports:
+            - port: 3000
+        open:
+            - url: http://localhost:3000

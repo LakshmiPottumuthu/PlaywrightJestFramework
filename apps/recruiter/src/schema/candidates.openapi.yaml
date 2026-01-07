@@ -1,0 +1,846 @@
+openapi: '3.1.0'
+info:
+    version: '1.0.0'
+    title: 'Candidate API'
+    description: Authenticate Users and provide access tokens.
+
+servers:
+    - url: 'https://candidate.resumelibrary.com/'
+      description: Production server.
+
+tags:
+    - name: Infrastructure
+      description: Operational endpoints not providing direct functionality
+    - name: Candidate
+      description: Candidate Management, core profile information
+    - name: Candidate Related
+      description: Secondary models, related to or owned by the candidate
+
+paths:
+    '/':
+        put:
+            summary: Create a new Candidate.
+            description: |
+                This form of candidate creation supports the current registration flow
+                and expects you to send the candidate JWT in order to determine which
+                auth user to associate the new candidate with. The upshot of this is
+                that it cannot be used with any other type of JWT.
+            tags:
+                - Candidate
+            security:
+                - BearerAuth: [user, admin]
+            requestBody:
+                $ref: '#/components/requestBodies/RegisterCandidateRequest'
+            responses:
+                '200':
+                    description: Candidate Created
+                    $ref: '#/components/responses/CandidateResponse'
+                '401':
+                    description: Unauthorized
+                '403':
+                    description: Forbidden
+                '404':
+                    description: User Not Found
+                '406':
+                    description: Validation Error
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+                '409':
+                    description: Conflict (User already has Candidate)
+    '/{candidate_hash}':
+        get:
+            summary: Get a candidate's full record.
+            tags:
+                - Candidate
+            parameters:
+                - in: path
+                  name: candidate_hash
+                  required: true
+                  schema:
+                      type: string
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/CandidateResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+        post:
+            tags:
+                - Candidate
+            summary: Update a candidates Details. At least one property must be passed in order to update a Candidate.
+            parameters:
+                - in: path
+                  name: candidate_hash
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                $ref: '#/components/requestBodies/UpdateCandidateRequest'
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/CandidateResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+                '406':
+                    description: Validation Error
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+                '409':
+                    description: Conflict (acquisition already set and not expired)
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    message:
+                                        const: The acquisition information is already attributed and has not yet expired
+
+    '/{candidate_hash}/critique':
+        post:
+            summary: Request a resume critique.
+            tags:
+                - Candidate Related
+            parameters:
+                - in: path
+                  name: candidate_hash
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            parameters:
+                                resume_hash:
+                                    description: Resume hash to be critiqued.
+                                    type: string
+                            required:
+                                - resume_hash
+                        example:
+                            resume_hash: resume.fnli43qutylkuqgtqkj
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '201':
+                    description: Created
+                    $ref: '#/components/responses/ResumeCritiqueResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+                '406':
+                    description: Validation Error
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+
+    '/{candidate_hash}/letters':
+        get:
+            summary: Gets all candidates cover letters.
+            tags:
+                - Candidate Related
+            parameters:
+                - in: path
+                  name: candidate_hash
+                  required: true
+                  schema:
+                      type: string
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/CoverLettersResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+                '406':
+                    description: Validation Error
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+        put:
+            summary: Creates a new cover letter.
+            tags:
+                - Candidate Related
+            parameters:
+                - in: path
+                  name: candidate_hash
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                $ref: '#/components/requestBodies/CoverLetterBaseRequest'
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/CoverLetterResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+                '406':
+                    description: Validation Error
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+
+    '/{candidate_hash}/letters/{letter_hash}':
+        get:
+            summary: Gets all candidates cover letters.
+            tags:
+                - Candidate Related
+            parameters:
+                - in: path
+                  name: candidate_hash
+                  required: true
+                  schema:
+                      type: string
+                - in: path
+                  name: letter_hash
+                  required: true
+                  schema:
+                      type: string
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/CoverLetterResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+                '406':
+                    description: Validation Error
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+        post:
+            summary: Creates a new cover letter.
+            tags:
+                - Candidate Related
+            parameters:
+                - in: path
+                  name: candidate_hash
+                  required: true
+                  schema:
+                      type: string
+                - in: path
+                  name: letter_hash
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                $ref: '#/components/requestBodies/CoverLetterBaseRequest'
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/CoverLetterResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+                '406':
+                    description: Validation Error
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+
+    '/{candidate_hash}/meta':
+        get:
+            summary: Get a candidate's metadata
+            tags:
+                - Candidate
+            deprecated: true
+            parameters:
+                - in: path
+                  name: candidate_hash
+                  required: true
+                  schema:
+                      type: string
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/CandidateMetaResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+        post:
+            summary: Update a candidate's metadata.
+            tags:
+                - Candidate
+            parameters:
+                - in: path
+                  name: candidate_hash
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CandidateMeta'
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/CandidateMetaResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+        delete:
+            summary: Remove specified keys from Candidate's metadata.
+            tags:
+                - Candidate
+            parameters:
+                - in: path
+                  name: candidate_hash
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            type: array
+                            items:
+                                type: string
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/CandidateMetaResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+                '406':
+                    description: Validation Error
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+
+    '/{candidate_hash}/settings':
+        get:
+            summary: Get a candidate's settings
+            tags:
+                - Candidate Related
+            parameters:
+                - in: path
+                  name: candidate_hash
+                  required: true
+                  schema:
+                      type: string
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/CandidateSettingsResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+        post:
+            summary: Update a candidate's settings.
+            tags:
+                - Candidate Related
+            parameters:
+                - in: path
+                  name: candidate_hash
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CandidateSettings'
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/CandidateSettingsResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+
+    '/{candidate_hash}/visibility':
+        post:
+            summary: Update a candidate's visibility
+            tags:
+                - Candidate Related
+            parameters:
+                - in: path
+                  name: candidate_hash
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                hidden:
+                                    description: Should the candidate be hidden from search?
+                                    type: boolean
+                            required:
+                                - hidden
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/CandidateResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+    '/user/{user_hash}':
+        get:
+            summary: Gets a Candidate by user hash. This endpoint requires an admin JWT.
+            parameters:
+                - in: path
+                  name: user_hash
+                  required: true
+                  schema:
+                      type: string
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/CandidateResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+
+    # Migration stuff - remove later
+    '/migrate':
+        post:
+            summary: Create a blank candidate for migration
+            description: |
+                This endpoint allows us to create a candidate with just the user_hash
+                from the authentication service, and no profile data, ready to be
+                updated later by the actual migration process
+            tags:
+                - Candidate
+                - Migration
+            security:
+                - BearerAuth: [admin]
+            requestBody:
+                description: A JSON object containing only the user hash
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/BlankCandidate'
+            responses:
+                '201':
+                    description: Candidate Created
+                    $ref: '#/components/responses/CandidateResponse'
+                '401':
+                    description: Unauthorized
+                '403':
+                    description: Forbidden
+                '404':
+                    description: User Not Found
+                '406':
+                    description: Validation Error
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+                '409':
+                    description: Conflict (User already has Candidate)
+    '/migrate/{candidate_hash}':
+        put:
+            summary: Migrate a candidate (a blank candidate will already exist)
+            tags:
+                - Candidate
+                - Migration
+            security:
+                - BearerAuth: [admin]
+            parameters:
+                - in: path
+                  name: candidate_hash
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                $ref: '#/components/requestBodies/CandidateMigrationRequest'
+            responses:
+                '201':
+                    description: Candidate Created
+                    $ref: '#/components/responses/CandidateResponse'
+                '401':
+                    description: Unauthorized
+                '403':
+                    description: Forbidden
+                '404':
+                    description: User Not Found
+                '406':
+                    description: Validation Error
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+
+components:
+    requestBodies:
+        RegisterCandidateRequest:
+            description: |
+                A JSON object encapsulating a candidate registration request used by the frontend as
+                part of the standard user registration journey.
+            required: true
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        properties:
+                            town:
+                                description: The town for the candidate.
+                                type: string
+                                deprecated: true
+                            postcode:
+                                description: The postcode for the candidate.
+                                type: string
+                                deprecated: true
+                            phone:
+                                description: The phone number for the candidate.
+                                type: string
+                            user_hash:
+                                description: The user hash for the candidate. Required only for admin JWT.
+                                type: string
+                                required: false
+                            acquisition:
+                                $ref: '#/components/schemas/Acquisition'
+
+        UpdateCandidateRequest:
+            description: A JSON object encapsulating a candidate update request.
+            required: true
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        properties:
+                            town:
+                                description: The town for the candidate.
+                                type: string
+                            postcode:
+                                description: The postcode for the candidate.
+                                type: string
+                            phone:
+                                description: The phone number for the candidate.
+                                type: string
+                            default_resume:
+                                description: Candidate's default resume.
+                                type: string
+                            acquisition:
+                                $ref: '#/components/schemas/Acquisition'
+
+        CoverLetterBaseRequest:
+            description: A JSON object encapsulating a cover letter.
+            required: true
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        parameters:
+                            subject:
+                                description: The subject of the cover letter.
+                                type: string
+                            body:
+                                description: The body of the cover letter.
+                                type: string
+                        required:
+                            - subject
+                            - body
+
+        # Migration stuff - remove later
+        CandidateMigrationRequest:
+            description: A JSON object containing standard candidate data plus migration data.
+            required: true
+            content:
+                application/json:
+                    schema:
+                        allOf:
+                            - $ref: '#/components/schemas/Candidate'
+                            - $ref: '#/components/schemas/CandidateMigrationData'
+
+    responses:
+        ResumeCritiqueResponse:
+            description: A JSON object encapsulating a requested resume critique
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        required:
+                            - hash
+                            - resume_hash
+                            - provider
+                            - requested_at
+                        properties:
+                            hash:
+                                type: string
+                                example: critique.fnli43qutylkuqgtqkj
+                            resume_hash:
+                                type: string
+                                example: document.fnli43qutylkuqgtqkj
+                            provider:
+                                type: string
+                                enum:
+                                    - TalentInc
+                            requested_at:
+                                type: string
+                                format: date-time
+        CandidateResponse:
+            description: A JSON object encapsulating a candidate create, update, or fetch response.
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Candidate'
+        CandidateMetaResponse:
+            description: A JSON object encapsulating a candidate's metadata.
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/CandidateMeta'
+        CandidateSettingsResponse:
+            description: A JSON object encapsulating a candidate's settings.
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/CandidateSettings'
+        CoverLetterResponse:
+            description: A JSON object encapsulating a cover letter.
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/CoverLetter'
+        CoverLettersResponse:
+            description: A JSON object encapsulating a collection of cover letters.
+            content:
+                application/json:
+                    schema:
+                        array:
+                            schema:
+                                $ref: '#/components/schemas/CoverLetter'
+    schemas:
+        BlankCandidate:
+            type: object
+            properties:
+                user_hash:
+                    description: Candidate's user hash.
+                    type: string
+            required:
+                - user_hash
+        Candidate:
+            type: object
+            properties:
+                hash:
+                    description: Unique identifier for a candidate.
+                    type: string
+                    readOnly: true
+                type:
+                    description: Candidate type
+                    type: string
+                    example: Direct
+                status:
+                    description: Candidate current status
+                    type: string
+                location_hash:
+                    description: The location for the candidate
+                    type: string
+                    example: location.fnli43qutylkuqgtqkj
+                    nullable: true
+                town:
+                    description: The town for the candidate.
+                    type: string
+                    deprecated: true
+                    nullable: true
+                postcode:
+                    description: The postcode for the candidate.
+                    type: string
+                    deprecated: true
+                    nullable: true
+                phone:
+                    description: The phone number for the candidate.
+                    type: string
+                    nullable: true
+                meta:
+                    description: Candidate meta data.
+                    schema:
+                        $ref: '#/components/schemas/CandidateMeta'
+                default_resume:
+                    description: Candidate's default resume.
+                    type: string
+                    nullable: true
+                default_resume_critique:
+                    type: object
+                    nullable: true
+                    properties:
+                        requested_at:
+                            type: string
+                            format: date-time
+                    required:
+                        - requested_at
+                    description: Resume critique information for the candidate's default resume. Null if one has not yet been requested
+                cover_letters:
+                    description: Collection of cover letters.
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/CoverLetter'
+                settings:
+                    description: Candidate settings options.
+                    schema:
+                        $ref: '#/components/schemas/CandidateSettings'
+                user_hash:
+                    description: Candidate's user hash.
+                    type: string
+                    readOnly: true
+                acquisition:
+                    schema:
+                        $ref: '#/components/schemas/Acquisition'
+                    nullable: true
+                updated_at:
+                    description: RFC-3339 datetime of when the candidate was last updated.
+                    type: string
+                    format: date-time
+                    nullable: true
+            required:
+                - hash
+                - user_hash
+        CandidateMeta:
+            type: object
+            properties:
+                willingness_to_relocate:
+                    description: Candidate is willing to relocate for a new job.
+                    type: boolean
+                salary_expectation:
+                    description: Expected salary range for the candidate.
+                    type: string
+                driving_licence:
+                    description: Candidate has a driving licence.
+                    type: boolean
+                notice_period:
+                    description: Candidate's notice period.
+                    type: string
+                current_job_title:
+                    description: Candidate's current job title.
+                    type: string
+                desired_job_title:
+                    description: Candidate's desired job title.
+                    type: string
+                job_types:
+                    description: Candidate's desired job types.
+                    type: array
+                    items:
+                        type: string
+                skills:
+                    description: Candidate's skills.
+                    type: array
+                    items:
+                        type: string
+                education_level:
+                    description: Candidate's education level.
+                    type: string
+                us_work_authorization:
+                    description: Candidate's US work authorization.
+                    type: string
+                willing_to_travel:
+                    description: Candidate is willing to travel for a new job.
+                    type: integer
+                years_experience:
+                    description: Candidate's years of experience.
+                    type: string
+        CandidateSettings:
+            type: object
+            properties:
+                combine_application_emails:
+                    description: Candidate wants all emails to be combined by types.
+                    type: boolean
+                affiliate_id:
+                    description: The candidate's affiliate id, if they have one.
+                    type: string
+                    nullable: true
+                migration_started:
+                    description: Whether candidate migration has started.
+                    type: boolean
+                    nullable: true
+                migration_completed:
+                    description: Whether candidate migration has completed.
+                    type: boolean
+                    nullable: true
+        CoverLetter:
+            type: object
+            properties:
+                hash:
+                    description: Unique hash of the cover letter.
+                    type: string
+                subject:
+                    description: The subject of the cover letter.
+                    type: string
+                body:
+                    description: The body of the cover letter.
+                    type: string
+            required:
+                - hash
+                - subject
+                - body
+        Acquisition:
+            type: object
+            description: |
+                An object representing which affiliate is deemed to have provided us the information to acquire a candidate.
+
+                Note that this has acquisition record has a time-limit. When we get fresh information for a candidate who hasn't
+                interacted with us for a while, if this comes from a new acquisition channel, this acquisition information
+                can be updated.
+
+                This is sometimes referred to as a
+                [Re-registration](https://cv-library.atlassian.net/wiki/spaces/AS/pages/3848929281/Re-registration)
+            required:
+                - affiliate_id
+                - affiliated_until
+            properties:
+                affiliate_id:
+                    type: string
+                    example: '101394'
+                affiliated_until:
+                    type: string
+                    format: date-time
+
+        # Migration stuff - remove later
+        CandidateMigrationData:
+            type: object
+            properties:
+                created_at:
+                    description: RFC-3339 datetime of when the candidate was created
+                    type: string
+                    format: date-time
+                updated_at:
+                    description: RFC-3339 datetime of when the candidate was last updated
+                    type: string
+                    format: date-time
+                    nullable: true
+    securitySchemes:
+        ApiKey:
+            type: apiKey
+            in: header
+            name: X-Api-Key
+        BearerAuth:
+            type: http
+            scheme: bearer
+
+security:
+    - ApiKey: []
+    - BearerAuth:
+          - user
+          - candidate
+          - admin

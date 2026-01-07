@@ -1,0 +1,2061 @@
+openapi: 3.1.0
+info:
+    version: 0.0.1
+    title: Application Service
+    description: |
+        See [Application Service Specification] for details.
+
+        [application service specification]: https://cv-library.atlassian.net/wiki/spaces/AS/pages/3224240212/Application+Service+Specification
+
+servers:
+    - url: 'https://job-applications.eks-staging.resume-library.com/api/v1'
+      description: Resume-Library Staging
+
+    - url: 'https://job-applications.eks.resume-library.com/api/v1'
+      description: Resume-Library Production
+
+    - url: 'https://job-applications.eks-staging.cv-library.co.uk/api/v1'
+      description: CV-Library Staging
+
+paths:
+    /process/{application}:
+        post:
+            summary: Continues an Application Process
+            description: |
+                Given the hash of an application in progress (ie. one that
+                has been started following a request to `/apply/{job}`),
+                this endpoint submits additional information to that
+                application's State to allow it to progress to later Steps.
+
+                The payload it receives contains data to be validated and
+                merged into the Application State. Keys will be the names
+                of the fields that the current step "requires", and the
+                values will be those that were captured by the front-end
+                after rendering those required fields.
+
+                The "force_interaction: true" flag may be added to the
+                payload to trigger the interaction again, regardless of
+                whether it was previously completed.
+            parameters:
+                - in: path
+                  name: application
+                  description: |
+                      The hash of an application to resume
+                  schema:
+                      $ref: '#/components/schemas/ApplicationHash'
+                  required: true
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ApplicationState'
+                        examples:
+                            Example sending data:
+                                $ref: '#/components/examples/ProcessApplication'
+            responses:
+                '200':
+                    description: |
+                        The Application Process completed successfully
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/responses/Application'
+                            examples:
+                                A successful application:
+                                    value:
+                                        hash: application.2rtdZb6Bqh0hly9bfS3MVoaDQna
+                                        candidate_hash: candidate.2rtdam0bomT4bYbBLk30JEAvDQl
+                                        job_hash: job.2rtdZb6Bqh0hly9bfS3MVoaDQna
+                                        status: submitted
+                                A rejected application:
+                                    value:
+                                        hash: application.2rtdam0bomT4bYbBLk30JEAvDQl
+                                        candidate_hash: candidate.2rtdam0bomT4bYbBLk30JEAvDQl
+                                        job_hash: job.2rtdZb6Bqh0hly9bfS3MVoaDQna
+                                        status: rejected
+                                An application missing data:
+                                    $ref: '#/components/examples/Application'
+                                An application requiring a resume:
+                                    $ref: '#/components/examples/ApplicationNeedResume'
+                                An application with resume and option to update:
+                                    $ref: '#/components/examples/ApplicationUpdateResume'
+                                An application needing a cover letter:
+                                    $ref: '#/components/examples/ApplicationNeedCoverLetter'
+                                An application returning a redirect URL:
+                                    $ref: '#/components/examples/ApplicationOffsiteRedirect'
+                '400':
+                    $ref: '#/components/responses/ErrorWithContext'
+                '401':
+                    $ref: '#/components/responses/MissingAuthentication'
+                '404':
+                    $ref: '#/components/responses/ApplicationNotFound'
+                '410':
+                    $ref: '#/components/responses/JobIsGone'
+                '422':
+                    $ref: '#/components/responses/ApplicationAlreadyCompleted'
+
+    /user/apply/{job}:
+        post:
+            summary: Starts an Application Process
+            parameters:
+                - in: path
+                  name: job
+                  description: |
+                      The hash of a job for which to start an application
+                  schema:
+                      $ref: '#/components/schemas/JobHash'
+                  required: true
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ApplicationState'
+                        examples:
+                            Intial values for the Application State:
+                                value:
+                                    candidate:
+                                        favourite_animal: cat
+                            Starting a OneClick application:
+                                value:
+                                    _oneclick: true
+            responses:
+                '200':
+                    description: |
+                        The Application Process was successfuly started
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/responses/Application'
+                            examples:
+                                An application succesfully started:
+                                    value:
+                                        hash: application.2rtdZb6Bqh0hly9bfS3MVoaDQna
+                                        candidate_hash: candidate.2rtdam0bomT4bYbBLk30JEAvDQl
+                                        job_hash: job.2rtdZb6Bqh0hly9bfS3MVoaDQna
+                                        status: submitted
+                                An application missing data:
+                                    $ref: '#/components/examples/Application'
+                                An application requiring a resume:
+                                    $ref: '#/components/examples/ApplicationNeedResume'
+                                An application with resume and option to update:
+                                    $ref: '#/components/examples/ApplicationUpdateResume'
+                                An application needing a cover letter:
+                                    $ref: '#/components/examples/ApplicationNeedCoverLetter'
+                                An application returning a redirect URL:
+                                    $ref: '#/components/examples/ApplicationOffsiteRedirect'
+                '400':
+                    $ref: '#/components/responses/ErrorWithContext'
+                '401':
+                    $ref: '#/components/responses/MissingAuthentication'
+                '404':
+                    $ref: '#/components/responses/JobNotFound'
+                '409':
+                    $ref: '#/components/responses/ApplicationExists'
+                '410':
+                    $ref: '#/components/responses/JobIsGone'
+                '429':
+                    $ref: '#/components/responses/TooManyRequests'
+
+    /user/stats:
+        get:
+            summary: Get user statistics
+            description: |
+                This endpoint returns statistics about the signed-in user.
+                The statistics include the number of applications submitted,
+                the number of applications in draft status and the number of
+                applications submitted in the last 24 hours. All external-redirect
+                applications are counted as one per job (regardless of how many
+                times a candidate applies to the same job), while all other
+                application types are counted individually
+            responses:
+                '200':
+                    $ref: '#/components/responses/UserStatistics'
+                '401':
+                    $ref: '#/components/responses/MissingAuthentication'
+                '500':
+                    description: 'Internal server error.'
+
+    /user/applications:
+        get:
+            summary: |
+                List visible applications
+            description: |
+                For recruiters, this endpoint only returns applications
+                that have been submitted, even if their current status
+                has changed, regardless of what that status changed into.
+
+                For candidates, this endpoint returns _all_ applications
+                created by the current candidate, regardless of their
+                status. Specifically, this includes both draft applications,
+                as well as any application that has been submitted but has
+                since changed status, regardless of the status it changed
+                into.
+
+                Note that the data that is returned for each application in
+                this list will only be a summary of the application data. For
+                the full set of details, users should get that application
+                by its hash.
+
+                The response is paginated using limit and offset.
+                For example where limit is set to 5, page 1 is accessed
+                by an offset of 0, page 2 is accessed by an offset of 5
+                and page 3 is accessed by an offset of 10.
+            parameters:
+                - $ref: '#/components/parameters/Offset'
+                - $ref: '#/components/parameters/Limit'
+                - in: query
+                  name: status
+                  description: |
+                      Filter applications by their current status.
+                      For recruiters, this filters the already "submitted" applications by their current status.
+                      For candidates, this filters all applications by their current status.
+                  required: false
+                  schema:
+                      type: array
+                      items:
+                          $ref: '#/components/schemas/ApplicationStatus'
+                  style: form
+                  explode: false
+                  examples:
+                      single_draft:
+                          summary: Example for a single status (draft)
+                          value: [draft]
+                      multiple_statuses:
+                          summary: Example for multiple statuses (submitted and draft)
+                          value: [submitted, draft]
+            responses:
+                '200':
+                    $ref: '#/components/responses/Applications'
+                '400':
+                    $ref: '#/components/responses/ErrorWithContext'
+                '401':
+                    $ref: '#/components/responses/MissingAuthentication'
+
+    /user/applications/{job}:
+        get:
+            summary: |
+                List visible applications for a job
+            description: |
+                This endpoint returns a list of applications that have been made
+                for a job identified by its job hash. It will only return
+                information for applications that are visible for the signed-in
+                user.
+
+                An application is visible to recruiters if it has ever been
+                submitted (regardless of what its current status is) and it is
+                an application for a job they have access to.
+
+                An application is visible to candidates if it is an application
+                that has been created by that candidate, regardless of its state.
+                Specifically, this includes draft applications.
+
+                Note that the data that is returned for each application in
+                this list will only be a summary of the application data. For
+                the full set of details, users should get that application
+                by its hash.
+
+                The response is paginated using limit and offset.
+                For example where limit is set to 5, page 1 is accessed
+                by an offset of 0, page 2 is accessed by an offset of 5
+                and page 3 is accessed by an offset of 10.
+            parameters:
+                - in: path
+                  name: job
+                  description: |
+                      The hash of a job for which to retrieve applications
+                  schema:
+                      $ref: '#/components/schemas/JobHash'
+                  required: true
+                - $ref: '#/components/parameters/Offset'
+                - $ref: '#/components/parameters/Limit'
+            responses:
+                '200':
+                    $ref: '#/components/responses/Applications'
+                '401':
+                    $ref: '#/components/responses/MissingAuthentication'
+                '404':
+                    description: |
+                        No such job
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                            examples:
+                                Application not found:
+                                    value:
+                                        type: /problems/not-found
+                                        title: No such job
+                                        traceId: facd96c4bcbe6e60d994e46ef37cf512
+                                        spanId: bdd88edf9ff55c82
+
+    /user/applications/{application}:
+        get:
+            summary: |
+                Get a visible application
+            description: |
+                This endpoint returns information for a single application
+                as identified by its application hash. It will only return
+                information for applications that are visible for the signed-in
+                user.
+
+                An application is visible to recruiters if it has ever been
+                submitted (regardless of what its current status is) and it is
+                an application for a job they have access to.
+
+                An application is visible to candidates if it is an application
+                that has been created by that candidate, regardless of its state.
+                Specifically, this includes draft applications.
+            parameters:
+                - in: path
+                  name: application
+                  description: |
+                      The hash of the application to retrieve
+                  schema:
+                      $ref: '#/components/schemas/ApplicationHash'
+                  required: true
+            responses:
+                '200':
+                    $ref: '#/components/responses/Application'
+                '401':
+                    $ref: '#/components/responses/MissingAuthentication'
+                '404':
+                    description: |
+                        No such application (or the application is not visible)
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                            examples:
+                                Application not found:
+                                    value:
+                                        type: /problems/not-found
+                                        title: No such application
+                                        traceId: facd96c4bcbe6e60d994e46ef37cf512
+                                        spanId: bdd88edf9ff55c82
+
+    /user/applications/{hash}/download:
+        get:
+            summary: |
+                Download the full content of an application
+            description: |
+                **DRAFT: This design is not final**
+
+                This is different from the endpoint described above to
+                retrieve a single application because this endpoint
+                returns an archive containing the inflated contents of
+                the application. This means that if the application makes
+                a reference to a file, for example, this archive should
+                include the file contents, not a reference to the file.
+            parameters:
+                - in: path
+                  name: hash
+                  description: |
+                      The hash of an application to download
+                  schema:
+                      $ref: '#/components/schemas/ApplicationHash'
+                  required: true
+            responses:
+                '200':
+                    description: |
+                        A GZipped archive of the full contents of an application
+                    content:
+                        application/gzip:
+                            schema:
+                                type: string
+                                format: binary
+                '401':
+                    $ref: '#/components/responses/MissingAuthentication'
+                '404':
+                    $ref: '#/components/responses/ApplicationNotFound'
+
+    /user/applications/{hash}/status:
+        put:
+            summary: |
+                Set the status for an application
+            description: |
+                Note that depending on the nature of the signed-in user,
+                the list of status they can set is different. While recruiters
+                can set an applicatio to "rejected", "withdrawn", "viewed",
+                "accepted", "interviewd", "shortlisted", "offered", and "hired";
+                candidates can _only_ set an application to "withdrawn".
+
+                In both cases, changing the status of an application can
+                _only_ be done if the current status of the application is
+                not terminal. That is, applications whose status is "rejected",
+                "withdrawn", or "hired" can no longer have their status changed.
+            parameters:
+                - in: path
+                  name: hash
+                  description: |
+                      The hash of an application to update
+                  schema:
+                      $ref: '#/components/schemas/ApplicationHash'
+                  required: true
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                status:
+                                    type: string
+                                    $ref: '#/components/schemas/ApplicationStatus'
+            responses:
+                '200':
+                    description: |
+                        The application status was updated correctly
+                '400':
+                    description: |
+                        The application status was not updated
+                    content:
+                        application/json:
+                            examples:
+                                Status is already terminal:
+                                    value:
+                                        type: /problems/application/status/terminal
+                                        title: The status of a 'rejected' application cannot be updated
+                                        traceId: e60d994e46ef37cf56c4bfacd9e6cb12
+                                Non-allowed status for recruiters:
+                                    value:
+                                        type: /problems/application/status/not-allowed
+                                        title: The 'withdrawn' status cannot be set by recruiters
+                                        traceId: bfacd9e6cb12e60d994e46ef37cf56c4
+                                Non-allowed status for candidates:
+                                    value:
+                                        type: /problems/application/status/not-allowed
+                                        title: The 'hired' status cannot be set by candidates
+                                        traceId: 994e46ef37cf56c4bfacd9e6cb12e60d
+                '401':
+                    $ref: '#/components/responses/MissingAuthentication'
+                '404':
+                    $ref: '#/components/responses/ApplicationNotFound'
+
+    /applications/{application}:
+        get:
+            summary: |
+                Get a visible application
+            description: |
+                This endpoint returns information for a single completed
+                application as identified by its application hash. It will
+                return the full set of application data.
+            parameters:
+                - in: path
+                  name: application
+                  description: |
+                      The hash of the application to retrieve
+                  schema:
+                      $ref: '#/components/schemas/ApplicationHash'
+                  required: true
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '200':
+                    $ref: '#/components/responses/ApplicationFull'
+                '401':
+                    $ref: '#/components/responses/MissingAuthentication'
+                '404':
+                    description: No such application
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                            examples:
+                                Application not found:
+                                    value:
+                                        type: /problems/not-found
+                                        title: No such application
+                                        traceId: facd96c4bcbe6e60d994e46ef37cf512
+
+    /flow/enable:
+        put:
+            summary: 'Enable a flow'
+            description: |
+                Enables the custom Flow for a partner or account by ID. This means that
+                any Candidate that applies to a job posted by this partner/account will
+                follow the custom Flow defined on the Job. This is an idempotent
+                operation so multiple calls to this endpoint will have the same effect
+                as a single call. When enabling a flow for a partner it is
+                the responsibility of the caller to ensure that all associated accounts
+                are also enabled. This is to prevent a situation where a partner is
+                enabled but one of its accounts is still disabled. This can be achieved
+                in a single call by passing all account IDs as `a` parameters.
+            operationId: 'enableFlow'
+            parameters:
+                - name: p
+                  in: query
+                  description: 'ID of the partner to enable.'
+                  schema:
+                      type: string
+                - name: a
+                  in: query
+                  description: 'ID of the account to enable.'
+                  schema:
+                      type: string
+            responses:
+                '200':
+                    description: 'enabled successfully.'
+                '500':
+                    description: 'Internal server error.'
+
+    /flow/disable:
+        put:
+            summary: 'Disable a flow'
+            description: |
+                Disables the custom Flow for a partner or account by ID. Any job
+                Applications made by a Candidate for a Job posted by this partner/account
+                will fall back to the default Flow (usually external redirect). This is
+                an idempotent operation so multiple calls to this endpoint will have the
+                same effect as a single call. When disabling a flow for a partner it is
+                the responsibility of the caller to ensure that all associated accounts
+                are also disabled. This is to prevent a situation where a partner is
+                disabled but one of its accounts is still enabled. This can be achieved
+                in a single call by passing all account IDs as `a` parameters.
+            operationId: 'disableFlow'
+            parameters:
+                - name: p
+                  in: query
+                  description: 'ID of the partner to enable.'
+                  schema:
+                      type: string
+                - name: a
+                  in: query
+                  description: 'ID of the account to enable.'
+                  schema:
+                      type: string
+            responses:
+                '200':
+                    description: 'disabled successfully.'
+                '500':
+                    description: 'Internal server error.'
+
+    /flow/check:
+        get:
+            summary: 'Check if a flow is enabled'
+            description: |
+                Returns whether the custom Flow is enabled for a partner or account by
+                ID. When checking both a partner and account ID, the account ID config
+                takes precedence. In these cases it may be preferrable to call this
+                endpoint with only one parameter, the account ID if available, or the
+                partner ID if not.
+            operationId: 'checkFlow'
+            parameters:
+                - name: p
+                  in: query
+                  description: 'ID of the partner to check.'
+                  schema:
+                      type: string
+                - name: a
+                  in: query
+                  description: 'ID of the account to check.'
+                  schema:
+                      type: string
+            responses:
+                '200':
+                    description: 'OK'
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    enabled:
+                                        type: boolean
+                                        description: 'Whether the flow is enabled or not.'
+                '500':
+                    description: 'Internal server error.'
+
+    /ats/pull/{application}:
+        get:
+            summary: Pull candidate data for a given application
+            description: |
+                This endpoint allows pulling candidate data for a given application.
+                It is used to retrieve the candidate's information associated with the
+                application, such as their name, email, and other relevant details. A
+                bearer token unique to the application is required to access this
+                endpoint. The token is generated in a PULL step of the flow and gets
+                sent to the ATS through a REDIRECT step.
+            parameters:
+                - in: path
+                  name: application
+                  description: |
+                      The hash of the application for which to pull candidate data
+                  schema:
+                      $ref: '#/components/schemas/ApplicationHash'
+                  required: true
+            security:
+                - BearerAuth: [application]
+            responses:
+                '200':
+                    description: |
+                        The candidate data for the application was successfully retrieved
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                additionalProperties: true
+                            examples:
+                                Candidate data example:
+                                    value:
+                                        first_name: John
+                                        last_name: Doe
+                                        email: john@email.me
+                                        resume: base64(...)
+                '401':
+                    description: |
+                        The bearer token is invalid or does not match the application
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                            examples:
+                                Invalid token:
+                                    value:
+                                        type: /problems/invalid-token
+                                        title: Invalid bearer token
+                                        traceId: ef37cf512facd96c4bcbed994e466e60
+                '404':
+                    description: |
+                        No such application or the application is not visible
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                            examples:
+                                Application not found:
+                                    value:
+                                        type: /problems/not-found
+                                        title: No such application
+                                        traceId: facd96c4bcbe6e60d994e46ef37cf512
+
+    /ats/update/{application}:
+        put:
+            summary: Update the application status.
+            description: |
+                This endpoint allows an integrated ATS to update the status
+                of an application. The API Key associated with the application must
+                be provided as the bearer token in the request header.
+            parameters:
+                - in: path
+                  name: application
+                  description: |
+                      The hash of the application for which to pull candidate data
+                  schema:
+                      $ref: '#/components/schemas/ApplicationHash'
+                  required: true
+            security:
+                - BearerAuth: [application]
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/AtsUpdate'
+            responses:
+                '200':
+                    description: The application status was successfully updated
+                '401':
+                    description: |
+                        The bearer token is invalid or does not match the application
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                            examples:
+                                Invalid token:
+                                    value:
+                                        type: /problems/invalid-token
+                                        title: Invalid bearer token
+                                        traceId: ef37cf512facd96c4bcbed994e466e60
+                '404':
+                    description: |
+                        No such application or the application is not visible
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                            examples:
+                                Application not found:
+                                    value:
+                                        type: /problems/not-found
+                                        title: No such application
+                                        traceId: facd96c4bcbe6e60d994e46ef37cf512
+                '406':
+                    description: |
+                        The application may not transition to the requested status
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                            examples:
+                                Application cannot transition to requested status:
+                                    value:
+                                        type: /problems/application/invalid-transition
+                                        title: Application cannot transition to requested status
+                                        traceId: ef37cf512facd96c4bcbed994e466e60
+                '410':
+                    description: |
+                        The application has been withdrawn by the Candidate.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                            examples:
+                                Job is gone:
+                                    value:
+                                        type: /problems/application/gone
+                                        title: This application has been withdrawn
+                                        traceId: ef37cf512facd96c4bcbed994e466e60
+
+    /migrate:
+        post:
+            summary: Migrate application data
+            description: |
+                Migrate application data from an external source to the application service.
+                This endpoint accepts a batch of applications with their associated application,
+                user, candidate and job data.
+            security:
+                - BearerAuth: [admin]
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/MigrationRequest'
+                        examples:
+                            Migration request:
+                                summary: Migration request example
+                                value:
+                                    applications:
+                                        - application:
+                                              hash: application.2rwZ6L2Zg5VCjLvkowGp5UpFNGB
+                                              state:
+                                                  application.state: submitted
+                                              created_at: '2025-08-07T18:09:34Z'
+                                          user:
+                                              hash: user.2rwZ7mCUvCggEGxd6sED2w4soUN
+                                              email: user@example.com
+                                          candidate:
+                                              hash: candidate.2rwZ8nDVdDhhFHye7tFE3x5tpVO
+                                              first_name: John
+                                              last_name: Doe
+                                              phone: '+441234567890'
+                                              location:
+                                                  full: '123 Main St, London, UK'
+                                                  town: 'London'
+                                                  county: 'Greater London'
+                                                  postcode: 'SW1A 1AA'
+                                          job:
+                                              hash: job.2rwZ9wxi1v3ZPDoShf3Vp0wHgz6
+                                              title: 'Software Engineer'
+                                              flow: 'standard_application'
+            responses:
+                '202':
+                    description: |
+                        Migration request accepted for processing
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/MigrationResponse'
+                            examples:
+                                Migration accepted:
+                                    value:
+                                        status: accepted
+                '401':
+                    $ref: '#/components/responses/MissingAuthentication'
+
+components:
+    parameters:
+        Offset:
+            in: query
+            name: offset
+            description: |
+                Offset controls the starting point within the collection
+                of resource results. Defaults to 0.
+            required: false
+            schema:
+                type: integer
+                minimum: 1
+
+        Limit:
+            name: limit
+            in: query
+            description: |
+                Limit controls the maximum number of items that may
+                be returned for a single request. It can be thought of
+                as the page size.
+            required: false
+            schema:
+                type: integer
+                minimum: 1
+                maximum: 100
+                default: 20
+
+    responses:
+        JobIsGone:
+            description: |
+                This job is no longer taking applications
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Error'
+                    examples:
+                        Not found:
+                            $ref: '#/components/examples/JobIsGone'
+
+        TooManyRequests:
+            description: |
+                Candidate has made too many applications
+            content:
+                application/json:
+                    schema:
+                        allOf:
+                            - $ref: '#/components/schemas/Error'
+                            - type: object
+                              properties:
+                                  limit_reached:
+                                      type: string
+                                      enum: [24h, total]
+                                      description: |
+                                          Indicates which limit was reached - either the 24-hour limit or the total lifetime limit
+                              required:
+                                  - limit_reached
+                    examples:
+                        Too many requests in 24h:
+                            $ref: '#/components/examples/TooManyRequestsIn24h'
+                        Too many requests in total:
+                            $ref: '#/components/examples/TooManyRequestsInTotal'
+
+        Application:
+            description: |
+                The details of an application
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Application'
+                    examples:
+                        An application:
+                            $ref: '#/components/examples/Application'
+
+        ApplicationFull:
+            description: |
+                The details of an application
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/ApplicationFull'
+                    examples:
+                        An application:
+                            $ref: '#/components/examples/ApplicationFull'
+
+        Applications:
+            description: |
+                A list of application summaries.
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        properties:
+                            data:
+                                type: array
+                                items:
+                                    $ref: '#/components/schemas/ApplicationSummary'
+                        required:
+                            - data
+                    examples:
+                        A list of applications:
+                            $ref: '#/components/examples/Applications'
+                        Alternate display:
+                            $ref: '#/components/examples/ApplicationsEmpty'
+
+        UserStatistics:
+            description: |
+                Statistics about the signed-in user.
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        properties:
+                            submitted:
+                                type: integer
+                                description: Number of applications submitted by the user
+                            in_flight:
+                                type: integer
+                                description: Number of applications in draft status
+                            last_24h:
+                                type: integer
+                                description: |
+                                    Number of applications submitted in the last 24 hours, this includes
+                                    applications that are still in draft status but does not include those
+                                    that have been withdrawn or rejected.
+                        required:
+                            - submitted
+                            - in_flight
+                            - last_24h
+                    examples:
+                        User statistics:
+                            $ref: '#/components/examples/UserStatistics'
+
+        ApplicationExists:
+            description: |
+                Application already exists for that job
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Error'
+                    examples:
+                        Not found:
+                            $ref: '#/components/examples/ApplicationExists'
+
+        ApplicationNotFound:
+            description: |
+                No such application
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Error'
+                    examples:
+                        Not found:
+                            $ref: '#/components/examples/ApplicationNotFound'
+
+        ApplicationAlreadyCompleted:
+            description: |
+                Application has fufilled its flow requirements
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Error'
+                    examples:
+                        Not found:
+                            $ref: '#/components/examples/ApplicationAlreadyCompleted'
+
+        MissingAuthentication:
+            description: |
+                Missing authentication
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Error'
+                    examples:
+                        Missing authentication:
+                            $ref: '#/components/examples/MissingAuthentication'
+                        Forbidden resource:
+                            $ref: '#/components/examples/ForbiddenResource'
+
+        JobNotFound:
+            description: |
+                No such job
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Error'
+                    examples:
+                        Not found:
+                            $ref: '#/components/examples/JobNotFound'
+
+        ErrorWithContext:
+            description: |
+                There was a client error when processing an application
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Error'
+                    examples:
+                        An error with context:
+                            $ref: '#/components/examples/ErrorWithContext'
+
+    examples:
+        Application:
+            value:
+                hash: application.2rwZ6L2Zg5VCjLvkowGp5UpFNGB
+                candidate_hash: candidate.2rwZ7mCUvCggEGxd6sED2w4soUN
+                job_hash: job.2rwZ9wxi1v3ZPDoShf3Vp0wHgz6
+                status: draft
+                report:
+                    fatal: 0
+                    warning: 1
+                    info: 2
+                    steps:
+                        validate_data:
+                            step_type: validate
+                            fatal: []
+                            warning:
+                                - key: user.email
+                                  type: string
+                                  prompt: What is your email address?
+                                  value: ''
+                                  min_length: 1
+                                  max_length: 255
+                                  error: 'Must be a valid email address'
+                            info: []
+                        screening_questions:
+                            step_type: screening
+                            fatal: []
+                            warning: []
+                            info:
+                                - key: job.screening.questions
+                                  questions:
+                                      - id: q1
+                                        type: string
+                                        mandatory: true
+                                        params:
+                                            prompt: What is your name?
+                                            min_length: 1
+                                            max_length: 255
+                                      - id: q2
+                                        type: string
+                                        params:
+                                            prompt: What is your email?
+                                            regex: ^.+@.+$
+                                - key: job.screening.answers
+                                  answers:
+                                      q1:
+                                          values:
+                                              - value: John Doe
+                                      q2:
+                                          values:
+                                              - value: 'john at email dot me'
+                                                error: 'Must be a valid email address'
+
+        ApplicationNeedResume:
+            value:
+                hash: application.2rwZ6L2Zg5VCjLvkowGp5UpFNGB
+                candidate_hash: candidate.2rwZ7mCUvCggEGxd6sED2w4soUN
+                job_hash: job.2rwZ9wxi1v3ZPDoShf3Vp0wHgz6
+                status: draft
+                report:
+                    fatal: 0
+                    warning: 0
+                    info: 1
+                    steps:
+                        'Validate Data':
+                            step_type: validate
+                            fatal: []
+                            warning: []
+                            info:
+                                - key: candidate.resume
+                                  type: file
+                                  prompt: Please upload your Resume
+                                  value: null
+
+        ApplicationUpdateResume:
+            value:
+                hash: application.2rwZ6L2Zg5VCjLvkowGp5UpFNGB
+                candidate_hash: candidate.2rwZ7mCUvCggEGxd6sED2w4soUN
+                job_hash: job.2rwZ9wxi1v3ZPDoShf3Vp0wHgz6
+                status: draft
+                report:
+                    fatal: 0
+                    warning: 0
+                    info: 1
+                    steps:
+                        'Validate Data':
+                            step_type: validate
+                            fatal: []
+                            warning: []
+                            info:
+                                - key: candidate.resume
+                                  type: file
+                                  prompt: Would you like to update your Resume?
+                                  value: document.2rwZ8nDVdDhhFHye7tFE3x5tpVO
+
+        ApplicationNeedCoverLetter:
+            value:
+                hash: application.2rwZ6L2Zg5VCjLvkowGp5UpFNGB
+                candidate_hash: candidate.2rwZ7mCUvCggEGxd6sED2w4soUN
+                job_hash: job.2rwZ9wxi1v3ZPDoShf3Vp0wHgz6
+                status: draft
+                report:
+                    fatal: 0
+                    warning: 0
+                    info: 1
+                    steps:
+                        'Validate Data':
+                            step_type: validate
+                            fatal: []
+                            warning: []
+                            info:
+                                - key: candidate.cover_letter
+                                  type: text
+                                  prompt: Provide a cover letter for this application
+                                  value: ~
+
+        Applications:
+            value:
+                data:
+                    - hash: application.2ylXicGICWY0ebg8Tipi7fL2uDb
+                      status: submitted
+                      candidate_hash: candidate.2wDc1yT6DJIRqQCNQ31RLMhHBqf
+                      application_flow: onsite
+                      created_at: 2025-06-10T12:00:00Z
+                      updated_at: 2025-06-12T12:00:00Z
+                      job:
+                          job_hash: job.2xBGJQbABAhYdn1chjBXucOQUyJ
+                          apply_type: email
+                          title: Infrastructure Engineer
+                          company_name: IBM
+                          location:
+                              id: '1234567'
+                              name: Foo Town, Bar County, Baz Country
+                              canonical: City of New York, New York
+                              country: Baz Country
+                              state: Some state
+                              county: Bar County
+                              city: Foo Town
+                              point:
+                                  lat: 29.97922
+                                  lon: 31.13421
+                      count: 1
+
+        ApplicationsEmpty:
+            summary: 'Empty list of applications'
+            value:
+                data: []
+
+        ApplicationOffsiteRedirect:
+            value:
+                hash: application.2xBGFGlG8q0amLjWbOwEfsIaLYW
+                candidate_hash: candidate.2xBGHw9pPcnkuWP6FT13gaRqBvT
+                job_hash: job.2xBGJQbABAhYdn1chjBXucOQUyJ
+                status: submitted
+                report:
+                    fatal: 0
+                    warning: 0
+                    info: 1
+                    steps:
+                        'Offsite redirect':
+                            step_type: offsite-redirect
+                            fatal: []
+                            warning: []
+                            info:
+                                - type: redirect
+                                  method: redirect
+                                  url: https://example.com/apply?ref=application.2yleKm06mqmM0y4cxWCP0mhhtHV
+
+        UserStatistics:
+            value:
+                submitted: 5
+                in_flight: 2
+                last_24h: 1
+
+        ApplicationExists:
+            value:
+                type: /problems/application-exists
+                title: Application already exists
+                traceId: f37cf512cd96c4bcfabe6e60d994e46e
+
+        ApplicationNotFound:
+            value:
+                type: /problems/not-found
+                title: No such application
+                traceId: cd96c4bcfabe6e60d994e46ef37cf512
+
+        ApplicationFull:
+            value:
+                hash: application.2rwZ6L2Zg5VCjLvkowGp5UpFNGB
+                candidate_hash: candidate.2rwZ7mCUvCggEGxd6sED2w4soUN
+                job_hash: job.2rwZ9wxi1v3ZPDoShf3Vp0wHgz6
+                status: draft
+                data:
+                    application.flow: appsync
+                    application.hash: application.2rwZ6L2Zg5VCjLvkowGp5UpFNGB
+                    application.state: draft
+                    user.hash: user.2rwZ7mCUvCggEGxd6sED2w4soUN
+                    user.name: 'John Doe'
+                    user.email: 'john.doe@email.me'
+                    candidate.hash: candidate.2rwZ7mCUvCggEGxd6sED2w4soUN
+                    candidate.phone: '+441234567890'
+                    candidate.location: location.2rwZ6L2Zg5VCjLvkowGp5UpFNGB
+                    candidate.cv: document.2rwZ8nDVdDhhFHye7tFE3x5tpVO
+                    candidate.cover_letter: "Hey, gimme that job! I'm the GOAT!"
+                    job.hash: 1234
+                    job.title: 'Software Engineer'
+                    job.location: location.2rwZ6L2Zg5VCjLvkowGp5UpFNGB
+                    job.flow: appsync
+                    job.screening.questions:
+                        - id: q1
+                          type: string
+                          mandatory: true
+                          params:
+                              prompt: What is your name?
+                              min_length: 1
+                              max_length: 255
+                        - id: q2
+                          type: string
+                          params:
+                              prompt: What is your email?
+                              regex: ^.+@.+$
+                    job.screening.answers:
+                        q1:
+                            values:
+                                - value: John Doe
+                        q2:
+                            values:
+                                - value: 'john at email dot me'
+                                  error: 'Must be a valid email address'
+
+        ApplicationAlreadyCompleted:
+            value:
+                type: /problems/application/status/application-completed
+                title: The application is already completed
+                traceId: ec13a3a8caf92727fb3e53ef0263f14e
+
+        ApplicationState:
+            value:
+                application.flow: appsync
+                application.hash: application.2rwZ6L2Zg5VCjLvkowGp5UpFNGB
+                application.state: draft
+                user.hash: user.2rwZ7mCUvCggEGxd6sED2w4soUN
+                user.name: 'John Doe'
+                user.email: 'john.doe@email.me'
+                candidate.hash: candidate.2rwZ7mCUvCggEGxd6sED2w4soUN
+                candidate.phone: '+441234567890'
+                candidate.location: location.2rwZ6L2Zg5VCjLvkowGp5UpFNGB
+                candidate.cv: document.2rwZ8nDVdDhhFHye7tFE3x5tpVO
+                candidate.cover_letter: "Hey, gimme that job! I'm the GOAT!"
+                job.hash: 1234
+                job.title: 'Software Engineer'
+                job.location: location.2rwZ6L2Zg5VCjLvkowGp5UpFNGB
+                job.flow: appsync
+                job.screening.questions:
+                    - id: q1
+                      type: string
+                      mandatory: true
+                      params:
+                          prompt: What is your name?
+                          min_length: 1
+                          max_length: 255
+                    - id: q2
+                      type: string
+                      params:
+                          prompt: What is your email?
+                          regex: ^.+@.+$
+                job.screening.answers:
+                    q1:
+                        values:
+                            - value: John Doe
+                    q2:
+                        values:
+                            - value: 'john at email dot me'
+                              error: 'Must be a valid email address'
+
+        ProcessApplication:
+            value:
+                candidate.phone: '+441234567890'
+                job.screening.answers:
+                    q1:
+                        values:
+                            - value: John Doe
+                    q2:
+                        values:
+                            - value: john@email.me
+
+        JobNotFound:
+            value:
+                type: /problems/not-found
+                title: No such job
+                traceId: e6e60d994e46ef37cf512cd96c4bcfab
+
+        JobIsGone:
+            value:
+                type: /problems/gone
+                title: This job is no longer taking applications
+                traceId: 4bcfabe6e60d994e46ef37cf512cd96c
+
+        TooManyRequestsIn24h:
+            value:
+                type: /problems/too-many-requests
+                title: Too many applications made
+                limit_reached: 24h
+                traceId: 4bcfabe6e60d994e46ef37cf512cd96c
+
+        TooManyRequestsInTotal:
+            value:
+                type: /problems/too-many-requests
+                title: Too many applications made
+                limit_reached: total
+                traceId: 4bcfabe6e60d994e46ef37cf512cd96c
+
+        MissingAuthentication:
+            value:
+                type: /problems/missing-authentication
+                title: Missing authentication
+                traceId: 994e46ef37cf512cd96c4bcfabe6e60d
+
+        ForbiddenResource:
+            value:
+                type: /problems/forbidden-resource
+                title: Forbidden resource
+                traceId: 994e46ef37cf512cd96c4bcfabe6e60d
+
+        ErrorWithContext:
+            value:
+                type: /problems/something-went-wrong
+                title: Unprocessable request
+                traceId: 994e46ef37cf512cd96c4bcfabe6e60d
+                context:
+                    application: application.2rtfJf1qGSB5KvMYFzFXbTM4FpP
+                    status: draft
+                    step: reticulate_splines
+                    error: 'Could not reticulate splines'
+
+    schemas:
+        Application:
+            type: object
+            properties:
+                schema:
+                    $ref: '#/components/schemas/ApplicationSummary'
+                    anyOf:
+                        - $ref: '#/components/schemas/ApplicationWithReport'
+                        - $ref: '#/components/schemas/ApplicationWithState'
+
+        ApplicationSummary:
+            description: |
+                A restricted version of the application data.
+                Specifically, the application payload minus the state,
+                suitable to be returned when listing applications.
+            type: object
+            properties:
+                hash:
+                    $ref: '#/components/schemas/ApplicationHash'
+                status:
+                    $ref: '#/components/schemas/ApplicationStatus'
+                apply_type:
+                    $ref: '#/components/schemas/ApplyType'
+                candidate_hash:
+                    $ref: '#/components/schemas/CandidateHash'
+                job:
+                    $ref: '#/components/schemas/JobSummary'
+                job_hash:
+                    $ref: '#/components/schemas/JobHash'
+                created_at:
+                    type: string
+                    format: date-time
+                    description: The date and time the application was created
+                updated_at:
+                    type: string
+                    format: date-time
+                    description: The date and time the application was last updated
+                count:
+                    $ref: '#/components/schemas/ApplicationCount'
+            required:
+                - hash
+                - status
+                - candidate_hash
+
+        JobSummary:
+            type: object
+            properties:
+                job_hash:
+                    $ref: '#/components/schemas/JobHash'
+                title:
+                    $ref: '#/components/schemas/JobTitle'
+                company_name:
+                    $ref: '#/components/schemas/CompanyName'
+                location:
+                    $ref: '#/components/schemas/Location'
+            required:
+                - job_hash
+                - title
+                - location
+
+        ApplicationWithReport:
+            description: |
+                The state of an application that is currently being processed
+            type: object
+            properties:
+                report:
+                    $ref: '#/components/schemas/Report'
+
+        ApplicationWithState:
+            description: |
+                The state of an application that is currently being processed
+            type: object
+            properties:
+                state:
+                    $ref: '#/components/schemas/ApplicationState'
+
+        ApplicationFull:
+            $ref: '#/components/schemas/ApplicationSummary'
+            description: |
+                The state of an application that is currently being processed
+            type: object
+            properties:
+                data:
+                    $ref: '#/components/schemas/ApplicationState'
+
+        ApplicationState:
+            description: |
+                The payload associated with an application
+            type: object
+
+        # TODO: Use the one from upstream
+        Error:
+            type: object
+            properties:
+                type:
+                    type: string
+                    pattern: ^/problems/[a-z0-9]([a-z0-9/-]*[a-z0-9]$|[a-z0-9]$)
+                    example: /problems/missing-authentication
+                title:
+                    type: string
+                    example: Authentication was missing for this request
+                context:
+                    oneOf:
+                        - type: object
+                          additionalProperties: true
+                          description: |
+                              Additional context about the error. This is used to provide
+                              more information about the error, such as the application
+                              hash, step, or other relevant data.
+                traceId:
+                    type: string
+                    example: d994e46ef37cf512facd96c4bcbe6e60
+
+        Report:
+            type: object
+            description: |
+                A report of the requirements that were not met by the application. This is used to inform the user about what
+                data is missing from their application, or show the application successfully completed. A lack of errors indicates
+                that the application completed.
+            properties:
+                fatal:
+                    type: integer
+                    description: |
+                        The number of fatal errors recorded in the application process. If this value
+                        is non-zero, the application cannot be submitted and should not be reattempted,
+                        even after changes to the application state.
+                warning:
+                    type: integer
+                    description: |
+                        The number of warnings recorded in the application process. If this value is
+                        non-zero, the application can be submitted, but will not complete without changes
+                        to the application state. Warning type errors are typically returned when a value
+                        in the application state fails validation. These should be corrected and sent when
+                        reattempting the application.
+                info:
+                    type: integer
+                    description: |
+                        The number of informational messages recorded in the application process. If this
+                        value is non-zero, the application can be submitted, but will not complete without
+                        changes to the application state. Informational messages are typically returned when
+                        the application process needs some deliberate interaction from the user. These should
+                        be gathered and sent when reattempting the application.
+                steps:
+                    type: object
+                    description: |
+                        A map of step IDs containing the errors which were generated during each step of the application process.
+                        This allows the client to display the errors with apporpriate context and input types. The keys of this map
+                        are the step names, and the values are the reports for each step.
+                    additionalProperties:
+                        $ref: '#/components/schemas/StepReport'
+
+        StepReport:
+            type: object
+            description: |
+                A report of the errors that were generated during a step of the application process.
+                This allows the client to display the errors with appropriate context and input types.
+            properties:
+                step_type:
+                    type: string
+                    description: |
+                        The type of step that generated the errors. This is used to determine how to display the errors.
+                fatal:
+                    type: array
+                    description: |
+                        A list of fatal errors that were generated during the step. If this list is non-empty,
+                        the application cannot be submitted and should not be reattempted, even after changes
+                        to the application state.
+                    items:
+                        oneOf:
+                            - type: string
+                              description: A fatal error message
+                            - $ref: '#/components/schemas/OptionString'
+                            - $ref: '#/components/schemas/OptionNumber'
+                            - $ref: '#/components/schemas/OptionDate'
+                            - $ref: '#/components/schemas/OptionEmail'
+                            - $ref: '#/components/schemas/OptionPhone'
+                            - $ref: '#/components/schemas/OptionSelect'
+                            - $ref: '#/components/schemas/OptionRadio'
+                warning:
+                    type: array
+                    description: |
+                        A list of warning errors that were generated during the step. This contains Options to correct invalid data.
+                    items:
+                        oneOf:
+                            - $ref: '#/components/schemas/OptionString'
+                            - $ref: '#/components/schemas/OptionNumber'
+                            - $ref: '#/components/schemas/OptionDate'
+                            - $ref: '#/components/schemas/OptionEmail'
+                            - $ref: '#/components/schemas/OptionPhone'
+                            - $ref: '#/components/schemas/OptionSelect'
+                            - $ref: '#/components/schemas/OptionRadio'
+                info:
+                    type: array
+                    description: |
+                        A list of info errors that were generated during the step. This contains Options to gather additional
+                        information.
+                    items:
+                        oneOf:
+                            - $ref: '#/components/schemas/OptionString'
+                            - $ref: '#/components/schemas/OptionNumber'
+                            - $ref: '#/components/schemas/OptionDate'
+                            - $ref: '#/components/schemas/OptionEmail'
+                            - $ref: '#/components/schemas/OptionPhone'
+                            - $ref: '#/components/schemas/OptionSelect'
+                            - $ref: '#/components/schemas/OptionRadio'
+                            - $ref: '#/components/schemas/OptionRedirect'
+
+        ApplicationStepID:
+            type: string
+            pattern: ^[a-z0-9]([a-z0-9_-]*[a-z0-9]|$)
+            example: reticulate_splines
+
+        ApplicationHash:
+            type: string
+            pattern: ^application\.[0-9a-zA-Z]{27}$
+            description: An application KSUID
+            example: application.2rtds9bbWmXI6J9AJn61DubIs2T
+
+        ApplicationCount:
+            type: integer
+            minimum: 0
+            description: |
+                The number of applications made by the candidate for the job.
+            example: 3
+
+        JobHash:
+            type: string
+            pattern: ^job\.[0-9a-zA-Z]{27}$
+            description: A job KSUID
+            example: job.2rtdqNUGSQx5kZdGtPPCNbQ28mS
+
+        CandidateHash:
+            type: string
+            pattern: ^candidate\.[0-9a-zA-Z]{27}$
+            description: A candidate KSUID
+            example: candidate.2rwXulKU5thEww7ZNTOMJTpZ2Of
+
+        AtsUpdate:
+            type: object
+            description: |
+                The request body for updating the application status. This is used to
+                update the status of an application to a new status. Updated time
+                defaults to the current time if not provided.
+            properties:
+                status:
+                    $ref: '#/components/schemas/ApplicationStatus'
+                updated_at:
+                    type: string
+                    format: date-time
+                    description: |
+                        The time at which the application was updated. This is used to
+                        determine the order of updates.
+                    example: '2023-10-01T12:00:00Z'
+            required:
+                - status
+
+        ApplicationStatus:
+            type: string
+            default: draft
+            enum:
+                - draft
+                - submitted
+                - rejected
+                - withdrawn
+                - viewed
+                - accepted
+                - interviewed
+                - shortlisted
+                - offered
+                - hired
+
+        ApplyType:
+            type: string
+            description: The apply type of the job.
+            enum:
+                - email
+                - external
+                - api
+            example: email
+
+        CompanyName:
+            type: string
+            description: The name of the company.
+            example: Tech Company Ltd
+
+        JobTitle:
+            type: string
+            description: The title of the job.
+            example: Software Engineer
+
+        Point:
+            title: Point
+            type: object
+            description: A representation of a GeoPoint
+            required:
+                - lon
+                - lat
+            properties:
+                lon:
+                    type: number
+                    format: double
+                    description: The longitude (eastings) of the point. E.g. `-0.9736363`
+                lat:
+                    type: number
+                    format: double
+                    description: The latitude (nothing) of the point. E.g. `54.82374673`
+
+        # The location object is based on the location object in job-search on which the FE depends.
+        Location:
+            type: object
+            required:
+                - canonical
+            properties:
+                id:
+                    type: string
+                    description: Location ID
+                    example: '1234567'
+                point:
+                    $ref: '#/components/schemas/Point'
+                canonical:
+                    type: string
+                    description: A canonical version of the location name.
+                    example: City of New York, New York
+                name:
+                    type: string
+                    description: The name of the location.
+                    example: Surrey
+                display_name:
+                    type: string
+                    description: A longer more enriched version of the place name.
+                    example: Surrey, United Kingdom
+                country:
+                    type: string
+                    description: Location country
+                    example: United Kingdom
+                state:
+                    type: string
+                    description: Location state
+                    example: Ohio
+                county:
+                    type: string
+                    description: Location county
+                    example: Lancashire
+                city:
+                    type: string
+                    description: Location city
+                    example: London
+                postcode:
+                    type: string
+                    description: Location postcode
+                    example: E1 7DB
+
+        OptionString:
+            type: object
+            properties:
+                key:
+                    type: string
+                    description: Key for the option, to be used when sending response.
+                value:
+                    type: string
+                    description: Default value of the option.
+                regex:
+                    type: string
+                    description: Regular expression to validate the option.
+                min_length:
+                    type: number
+                    description: Minimum length of the option.
+                max_length:
+                    type: number
+                    description: Maximum length of the option.
+                error:
+                    type: string
+                    description: Error message to display if the option value is invalid.
+
+        OptionNumber:
+            type: object
+            properties:
+                key:
+                    type: string
+                    description: Key for the option, to be used when sending response.
+                value:
+                    type: number
+                    description: Default value of the option.
+                min:
+                    type: number
+                    description: Minimum value of the option.
+                max:
+                    type: number
+                    description: Maximum value of the option.
+                precision:
+                    type: number
+                    description: Number of decimal places.
+                error:
+                    type: string
+                    description: Error message to display if the option value is invalid.
+
+        OptionCurrency:
+            type: object
+            properties:
+                key:
+                    type: string
+                    description: Key for the option, to be used when sending response.
+                value:
+                    type: number
+                    description: Default value of the option.
+                min:
+                    type: number
+                    description: Minimum value of the option.
+                max:
+                    type: number
+                    description: Maximum value of the option.
+                precision:
+                    type: number
+                    description: Number of decimal places.
+                currency:
+                    type: string
+                    description: The ISO 4217 currency code.
+                error:
+                    type: string
+                    description: Error message to display if the option value is invalid.
+
+        OptionDate:
+            type: object
+            description: |
+                The values for `after` and `before` can be an absolute point in
+                time represented as an ISO-8601 string, or a relative amount of time
+                measured from the present represented as an integer followed by a
+                single character identifier of the time unit: `d` for days, `w` for
+                weeks, `m` for months, or `y` for years. In this latter case, the
+                integer can be positive for times in the future, or negative for
+                times in the past.
+            properties:
+                key:
+                    type: string
+                    description: Key for the option, to be used when sending response.
+                value:
+                    type: string
+                    description: Default value of the option.
+                after:
+                    type: string
+                    description: |
+                        The farthest back in time (inclusive) the value can be.
+                        Absence means no limit.
+                    examples:
+                        - 1d
+                        - 1w
+                        - 1m
+                        - 1y
+                before:
+                    type: string
+                    description: |
+                        The farthest forward in time (exclusive) the value can be.
+                        Absence means no limit.
+                    examples:
+                        - 1d
+                        - 1w
+                        - 1m
+                        - 1y
+                error:
+                    type: string
+                    description: Error message to display if the option value is invalid.
+
+        OptionEmail:
+            type: object
+            properties:
+                key:
+                    type: string
+                    description: Key for the option, to be used when sending response.
+                value:
+                    type: string
+                    description: Default value of the option.
+                error:
+                    type: string
+                    description: Error message to display if the option value is invalid.
+
+        OptionPhone:
+            type: object
+            properties:
+                key:
+                    type: string
+                    description: Key for the option, to be used when sending response.
+                value:
+                    type: string
+                    description: Default value of the option.
+                countries:
+                    type: array
+                    description: |
+                        A list of ISO-3166-1 codes for countries that are allowed. Values
+                        will be validated as valid phones for those regions. If not
+                        specified, all regions are acceptable.
+                    items:
+                        type: string
+                error:
+                    type: string
+                    description: Error message to display if the option value is invalid.
+
+        OptionSelect:
+            type: object
+            properties:
+                key:
+                    type: string
+                    description: Key for the option, to be used when sending response.
+                value:
+                    type: string
+                    description: Default value of the option.
+                max:
+                    type: number
+                    description: Maximum number of options that can be selected.
+                options:
+                    type: array
+                    description: List of options for the field.
+                    items:
+                        $ref: '#/components/schemas/OptionItem'
+                error:
+                    type: string
+                    description: Error message to display if the option value is invalid.
+
+        OptionRadio:
+            type: object
+            properties:
+                key:
+                    type: string
+                    description: Key for the option, to be used when sending response.
+                value:
+                    type: string
+                    description: Default value of the option.
+                options:
+                    type: array
+                    description: List of options for the field.
+                    items:
+                        $ref: '#/components/schemas/OptionItem'
+                error:
+                    type: string
+                    description: Error message to display if the option value is invalid.
+
+        OptionItem:
+            type: object
+            description: |
+                An option consisting of a value and prompt to populate select and radio fields.
+            properties:
+                value:
+                    type: string
+                    description: The value to send in the response.
+                prompt:
+                    type: string
+                    description: The text to display in the UI for this option item.
+
+        OptionRedirect:
+            type: object
+            required:
+                - type
+                - method
+                - url
+            properties:
+                type:
+                    type: string
+                    description: The type of the option.
+                    enum: [redirect]
+                method:
+                    type: string
+                    enum: [redirect, iframe, popup]
+                    description: The redirect method.
+                url:
+                    type: string
+                    format: uri
+                    description: |
+                        The URL to redirect to. This should contain any data being sent as
+                        query string parameters.
+
+        Headers:
+            type: object
+            minProperties: 1
+            patternProperties:
+                '^[a-z.]+$':
+                    type: string
+
+        Mapping:
+            type: object
+            minProperties: 1
+            patternProperties:
+                '^[a-z.]+$':
+                    type: string
+
+        StepName:
+            type: string
+            description: A valid name for an Application Step
+            minLength: 1
+
+        MigrationRequest:
+            type: object
+            required:
+                - applications
+            properties:
+                applications:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/MigrationApplication'
+                    description: List of applications to migrate
+
+        MigrationApplication:
+            type: object
+            required:
+                - application
+                - user
+                - candidate
+                - job
+            properties:
+                application:
+                    $ref: '#/components/schemas/MigrationApplicationData'
+                user:
+                    $ref: '#/components/schemas/MigrationUser'
+                candidate:
+                    $ref: '#/components/schemas/MigrationCandidate'
+                job:
+                    $ref: '#/components/schemas/MigrationJob'
+
+        MigrationApplicationData:
+            type: object
+            required:
+                - state
+            properties:
+                state:
+                    type: object
+                    description: Application state data
+                created_at:
+                    type: string
+                    format: date-time
+                    description: The date and time the application was created
+
+        MigrationUser:
+            type: object
+            required:
+                - hash
+                - email
+            properties:
+                hash:
+                    type: string
+                    pattern: ^user.[0-9a-zA-Z]{27}$
+                    description: User KSUID
+                email:
+                    type: string
+                    format: email
+                    description: User's email address
+
+        MigrationCandidate:
+            type: object
+            required:
+                - hash
+                - first_name
+                - last_name
+            properties:
+                hash:
+                    $ref: '#/components/schemas/CandidateHash'
+                first_name:
+                    type: string
+                    description: Candidate's first name
+                last_name:
+                    type: string
+                    description: Candidate's last name
+                phone:
+                    type: string
+                    description: Candidate's phone number
+                location:
+                    $ref: '#/components/schemas/MigrationLocation'
+
+        MigrationLocation:
+            type: object
+            properties:
+                full:
+                    type: string
+                    description: Full location address
+                town:
+                    type: string
+                    description: Town name
+                county:
+                    type: string
+                    description: County name
+                country:
+                    type: string
+                    description: Country name
+                postcode:
+                    type: string
+                    description: Postal code
+                point:
+                    $ref: '#/components/schemas/MigrationLocationLatLon'
+
+        MigrationLocationLatLon:
+            type: object
+            properties:
+                lat:
+                    type: number
+                    description: Latitude
+                lon:
+                    type: number
+                    description: Longitude
+
+        MigrationJob:
+            type: object
+            required:
+                - hash
+                - title
+                - flow
+            properties:
+                hash:
+                    $ref: '#/components/schemas/JobHash'
+                title:
+                    type: string
+                    description: Job title
+                flow:
+                    type: string
+                    description: Application flow identifier
+                location:
+                    $ref: '#/components/schemas/MigrationLocation'
+                external_id:
+                    type: string
+                    description: External Id
+                poster:
+                    type: integer
+                    description: CVL agencyref
+                employer:
+                    type: string
+                    description: Employer
+                apply:
+                    $ref: '#/components/schemas/MigrationJobApply'
+
+        MigrationJobApply:
+            type: object
+            properties:
+                type:
+                    type: string
+                    description: Job apply type
+                url:
+                    type: string
+                    description: Job apply url
+                token:
+                    type: string
+                    description: Job apply token
+                questions_url:
+                    type: string
+                    description: Job apply questions url
+                direct:
+                    $ref: '#/components/schemas/MigrationJobDirectApply'
+
+        MigrationJobDirectApply:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Job direct apply id
+                url:
+                    type: string
+                    description: Job direct apply url
+
+        MigrationResponse:
+            type: object
+            required:
+                - status
+            properties:
+                status:
+                    type: string
+                    enum: [accepted]
+                    description: Status of the migration request

@@ -1,0 +1,14 @@
+@import 'tailwindcss';
+@import '@cv-library/ui/styles.css';
+@plugin "@tailwindcss/typography";
+
+@layer base {
+    .font-display {
+        font-family: var(--font-poppins), sans-serif;
+    }
+
+    .font-body,
+    .font-heading {
+        font-family: var(--font-open-sans), sans-serif;
+    }
+}

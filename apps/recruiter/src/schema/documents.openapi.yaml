@@ -1,0 +1,364 @@
+openapi: '3.1.0'
+info:
+    version: '1.0.0'
+    title: 'Document API'
+    description: API for managing documents.
+
+servers:
+    - url: 'https://document.resumelibrary.com/api/v1'
+      description: Production server.
+
+paths:
+    '/':
+        post:
+            summary: Save a document
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/DocumentCreation'
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '201':
+                    description: OK
+                    $ref: '#/components/responses/DocumentResponse'
+                '401':
+                    description: Unauthorized
+                '403':
+                    description: Forbidden
+                '404':
+                    description: Not Found (Owner or File)
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ErrorResponse'
+                '406':
+                    description: Validation Error
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+        get:
+            summary: Get a list of documents by owner hash
+            parameters:
+                - in: query
+                  name: owner_hash
+                  required: true
+                  schema:
+                      type: string
+                      example: candidate.2jgU9zD9bliJksHc2VYDDjgHEmU | job.2jgU9zD9bliJksHc2VYDDjgHEmU | recruiter.2jgU9zD9bliJksHc2VYDDjgHEmU
+                  description: The unique hash of the owner to retrieve the list of documents.
+                - in: query
+                  name: document_type
+                  required: false
+                  schema:
+                      $ref: '#/components/schemas/DocumentType'
+                  description: The type of document to retrieve.
+            responses:
+                '200':
+                    description: List of documents retrieved successfully
+                    content:
+                        application/json:
+                            schema:
+                                type: array
+                                items:
+                                    $ref: '#/components/schemas/Document'
+                '400':
+                    description: Bad Request (e.g., missing or invalid owner_hash)
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found (Owner or Documents)
+            security:
+                - BearerAuth: [candidate, admin]
+
+    '/{document_hash}':
+        get:
+            summary: Get document by hash
+            parameters:
+                - in: path
+                  name: document_hash
+                  required: true
+                  schema:
+                      type: string
+                      example: document.2jgU9zD9bliJksHc2VYDDjgHEmU
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/DocumentResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+                '406':
+                    description: Validation Error
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+        delete:
+            summary: Delete document by hash
+            parameters:
+                - in: path
+                  name: document_hash
+                  required: true
+                  schema:
+                      type: string
+                      example: document.2jgU9zD9bliJksHc2VYDDjgHEmU
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+                '406':
+                    description: Validation Error
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+                '409':
+                    description: Cannot Delete Document
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ErrorResponse'
+
+    '/{document_hash}/variant':
+        post:
+            summary: Create a new variant record for a document
+            parameters:
+                - in: path
+                  name: document_hash
+                  required: true
+                  schema:
+                      type: string
+                      example: document.2jgU9zD9bliJksHc2VYDDjgHEmU
+            requestBody:
+                $ref: '#/components/requestBodies/CreateFile'
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '201':
+                    description: File created successfully
+                    $ref: '#/components/responses/FileResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found (File or Documents)
+                '406':
+                    description: Validation Error
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+                '409':
+                    description: Conflict (Variant already exists for document with matching file hash)
+
+    '/{document_hash}/variant/{variant}':
+        get:
+            summary: Get document variant by hash
+            parameters:
+                - in: path
+                  name: document_hash
+                  required: true
+                  schema:
+                      type: string
+                      example: document.2jgU9zD9bliJksHc2VYDDjgHEmU
+                - in: path
+                  name: variant
+                  required: true
+                  schema:
+                      type: string
+                      example: pdf|docx|redacted|txt|html|doc|rtf|odt|wps
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/FileResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found (Variant or Document)
+                '406':
+                    description: Validation Error
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+    # Migration stuff - remove later
+    /migrate:
+        post:
+            summary: Migrate an existing document to greensite
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            allOf:
+                                - $ref: '#/components/schemas/DocumentCreation'
+                                - $ref: '#/components/schemas/DocumentMigration'
+            security:
+                - BearerAuth: [admin]
+
+components:
+    requestBodies:
+        CreateFile:
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        properties:
+                            file_hash:
+                                description: Unique file reference from the File service.
+                                type: string
+                                example: file.2jgU9zD9bliJksHc2VYDDjgHEmU
+                            variant:
+                                $ref: '#/components/schemas/VariantType'
+                        required:
+                            - file_hash
+                            - variant
+    responses:
+        FileResponse:
+            description: A JSON object encapsulating a variant file.
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/File'
+        DocumentResponse:
+            description: A JSON object encapsulating a document.
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Document'
+
+    schemas:
+        File:
+            type: object
+            properties:
+                file_hash:
+                    description: Unique file reference from the Files service.
+                    type: string
+                    example: file.2jgU9zD9bliJksHc2VYDDjgHEmU
+        DocumentCreation:
+            type: object
+            properties:
+                file_hash:
+                    description: Unique file reference from the File service.
+                    type: string
+                    example: file.2jgU9zD9bliJksHc2VYDDjgHEmU
+                owner_hash:
+                    description: Unique Owner hash.
+                    type: string
+                    example: candidate.2jgU9zD9bliJksHc2VYDDjgHEmU | job.2jgU9zD9bliJksHc2VYDDjgHEmU | recruiter.2jgU9zD9bliJksHc2VYDDjgHEmU
+                document_type:
+                    $ref: '#/components/schemas/DocumentType'
+            required:
+                - file_hash
+                - owner_hash
+                - document_type
+        DocumentMigration:
+            type: object
+            properties:
+                created_at:
+                    description: Datetime that the document was created.
+                    type: string
+        Document:
+            type: object
+            properties:
+                document_hash:
+                    description: Unique Document hash.
+                    type: string
+                    example: document.2jgU9zD9bliJksHc2VYDDjgHEmU
+                document_type:
+                    $ref: '#/components/schemas/DocumentType'
+                owner_hash:
+                    description: Document owner, Unique Owner hash from relevant service
+                    type: string
+                    example: candidate.2jgU9zD9bliJksHc2VYDDjgHEmU | job.2jgU9zD9bliJksHc2VYDDjgHEmU | recruiter.2jgU9zD9bliJksHc2VYDDjgHEmU
+                file_hash:
+                    description: File hash for the document stored in the Files service.
+                    type: string
+                    example: file.2jgU9zD9bliJksHc2VYDDjgHEmU
+                variant_type:
+                    $ref: '#/components/schemas/VariantType'
+                variants:
+                    description: Transformed file data.
+                    type: object
+                    properties:
+                        pdf:
+                            type: string
+                            description: PDF file variant
+                            example: file.2jgU7LbSnFbHfzwxawXj9VO1s3T
+                        docx:
+                            type: string
+                            description: DOCX file variant
+                            example: file.2jgU7n0UJmasbDfhMXuIbtQNjgZ
+                        redacted:
+                            type: string
+                            description: Redacted file variant
+                            example: file.2jgU8HclyApQM7OW1ULgDyqlBCQ
+                        txt:
+                            type: string
+                            description: Txt file variant
+                            example: file.2jgU8HclyApQM7OW1ULgDyqlBCQ
+                        html:
+                            type: string
+                            description: Html file variant
+                            example: file.2jgU8HclyApQM7OW1ULgDyqlBCQ
+                        json:
+                            type: string
+                            description: Json file variant
+                            example: file.2jgU8HclyApQM7OW1ULgDyqlBCQ
+                        doc:
+                            type: string
+                            description: Doc file variant
+                            example: file.2jgU8HclyApQM7OW1ULgDyqlBCQ
+                        rtf:
+                            type: string
+                            description: Rtf file variant
+                            example: file.2jgU8HclyApQM7OW1ULgDyqlBCQ
+                        odt:
+                            type: string
+                            description: Odt file variant
+                            example: file.2jgU8HclyApQM7OW1ULgDyqlBCQ
+                        wps:
+                            type: string
+                            description: Wps file variant
+                            example: file.2jgU8HclyApQM7OW1ULgDyqlBCQ
+                    example:
+                        pdf: file.2jgU7LbSnFbHfzwxawXj9VO1s3T
+                        docx: file.2jgU7n0UJmasbDfhMXuIbtQNjgZ
+                        redacted: file.2jgU8HclyApQM7OW1ULgDyqlBCQ
+                        txt: file.2jgU8HclyApQM7OW1ULgDyqlBCQ
+                        html: file.2jgU8HclyApQM7OW1ULgDyqlBCQ
+                created_at:
+                    description: Datetime that the document was created.
+                    type: string
+            required:
+                - document_hash
+                - owner_hash
+                - file_hash
+                - created_at
+                - variants
+        VariantType:
+            type: string
+            enum:
+                - pdf
+                - docx
+                - redacted
+                - txt
+                - html
+                - json
+                - doc
+                - rtf
+                - odt
+                - wps
+                - png
+                - gif
+                - jpg
+                - jpeg
+            example: pdf
+        DocumentType:
+            description: Type of document
+            type: string
+            enum:
+                - resume
+                - cover_letter
+                - profile_picture
+            example: resume
+
+    securitySchemes:
+        BearerAuth:
+            type: http
+            scheme: bearer
+
+security:
+    - BearerAuth:
+          - candidate
+          - admin

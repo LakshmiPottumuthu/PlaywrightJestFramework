@@ -1,0 +1,365 @@
+openapi: '3.1.0'
+info:
+    version: '1.0.0'
+    title: 'File API'
+    description: Store and fetch files.
+
+servers:
+    - url: 'https://file.resumelibrary.com/api/v1'
+      description: Production server.
+
+paths:
+    '/':
+        post:
+            summary: Create a file.
+            description: Create a file.
+            requestBody:
+                $ref: '#/components/requestBodies/UploadRequest'
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '201':
+                    description: Created
+                    $ref: '#/components/responses/FileResponse'
+                '401':
+                    description: Unauthorized
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/UnauthorizedErrorResponse'
+                '403':
+                    description: Forbidden
+                '406':
+                    description: Not Acceptable
+                '422':
+                    description: Unprocessable Entity
+                '500':
+                    description: Internal Server Error
+
+    # Migration stuff - delete later
+    '/migrate':
+        post:
+            summary: Migrate a file.
+            description: Create a file and backdate its creation date
+            requestBody:
+                $ref: '#/components/requestBodies/MigrationUploadRequest'
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '201':
+                    description: Created
+                    $ref: '#/components/responses/FileResponse'
+                '401':
+                    description: Unauthorized
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/UnauthorizedErrorResponse'
+                '403':
+                    description: Forbidden
+                '406':
+                    description: Not Acceptable
+                '422':
+                    description: Unprocessable Entity
+                '500':
+                    description: Internal Server Error
+
+    '/{file_hash}':
+        get:
+            summary: Get a file.
+            description: Get a file by its hash.
+            parameters:
+                - name: file_hash
+                  in: path
+                  description: The hash of the file.
+                  required: true
+                  schema:
+                      type: string
+                - name: legacy_user_id
+                  in: query
+                  description: The legacy user id we want to resolve a legacy file for.
+                  required: false
+                  schema:
+                      type: string
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/FileResponse'
+                '201':
+                    description: Created - legacy file transfer
+                    $ref: '#/components/responses/FileResponse'
+                '401':
+                    description: Unauthorized
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/UnauthorizedErrorResponse'
+                '403':
+                    description: Forbidden - Quarantined file
+                '404':
+                    description: Not Found
+                '410':
+                    description: Gone - File has expired
+                '429':
+                    description: Too Many Requests - download limit reached
+                '500':
+                    description: Internal Server Error
+        post:
+            summary: Update a file.
+            description: Update a file metadata by its hash.
+            parameters:
+                - name: file_hash
+                  in: path
+                  description: The hash of the file.
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                $ref: '#/components/requestBodies/UploadRequest'
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/FileResponse'
+                '401':
+                    description: Unauthorized
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/UnauthorizedErrorResponse'
+                '403':
+                    description: Forbidden - Quarantined file
+                '404':
+                    description: Not Found
+                '406':
+                    description: Validation Error
+                '500':
+                    description: Internal Server Error
+        head:
+            summary: Check if a file exists.
+            description: Check if a file exists by its hash.
+            parameters:
+                - name: file_hash
+                  in: path
+                  description: The hash of the file.
+                  required: true
+                  schema:
+                      type: string
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '200':
+                    description: OK - File exists
+                '401':
+                    description: Unauthorized
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/UnauthorizedErrorResponse'
+                '403':
+                    description: Forbidden - Quarantined file
+                '404':
+                    description: Not Found - File does not exist
+                '410':
+                    description: Gone - File has expired
+                '500':
+                    description: Internal Server Error
+
+    '/{file_hash}/link':
+        get:
+            summary: Get a file link.
+            description: Get a file link by its hash.
+            parameters:
+                - name: file_hash
+                  in: path
+                  description: The hash of the file.
+                  required: true
+                  schema:
+                      type: string
+                - name: legacy_user_id
+                  in: query
+                  description: The legacy user id we want to resolve a legacy file for.
+                  required: false
+                  schema:
+                      type: string
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/LinkResponse'
+                '401':
+                    description: Unauthorized
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/UnauthorizedErrorResponse'
+                '201':
+                    description: Created - legacy file transfer
+                    $ref: '#/components/responses/LinkResponse'
+                '403':
+                    description: Forbidden - Quarantined file
+                '404':
+                    description: Not Found
+                '410':
+                    description: Gone - File has expired
+                '500':
+                    description: Internal Server Error
+
+    '/{file_hash}/quarantine':
+        post:
+            summary: Quarantine a file.
+            description: Quarantine a file by its hash.
+            parameters:
+                - name: file_hash
+                  in: path
+                  description: The hash of the file.
+                  required: true
+                  schema:
+                      type: string
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '200':
+                    description: OK
+                '401':
+                    description: Unauthorized
+                    $ref: 'openapi/greensite/core/errors.yaml#/components/responses/UnauthorizedErrorResponse'
+                '404':
+                    description: Not Found
+                '500':
+                    description: Internal Server Error
+
+components:
+    requestBodies:
+        UploadRequest:
+            description: The file to create.
+            required: true
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Upload'
+        MetaUpdateRequest:
+            description: The meta data to update.
+            required: true
+            content:
+                application/json:
+                    schema:
+                        properties:
+                            meta:
+                                description: The meta data of the file.
+                                schema:
+                                    $ref: '#/components/schemas/FileMeta'
+        MigrationUploadRequest:
+            description: Create a file with normally read-only data
+            required: true
+            content:
+                application/json:
+                    schema:
+                        allOf:
+                            - $ref: '#/components/schemas/Upload'
+                            - $ref: '#/components/schemas/MigrationData'
+
+    responses:
+        FileResponse:
+            description: A file response.
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/File'
+        LinkResponse:
+            description: A file response.
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Url'
+
+    schemas:
+        BaseFile:
+            type: object
+            properties:
+                type:
+                    description: The type of the file.
+                    type: string
+                data:
+                    description: The data of the file.
+                    type: string
+        Upload:
+            type: object
+            properties:
+                name:
+                    description: The name of the file.
+                    type: string
+                file:
+                    description: Base64 encoded file.
+                    type: string
+                file_url:
+                    description: The URL of the file, if downloading from a URL source.
+                    type: string
+                meta:
+                    description: The meta data of the file.
+                    schema:
+                        $ref: '#/components/schemas/FileMeta'
+        File:
+            type: object
+            properties:
+                hash:
+                    description: The unique identifier of the file.
+                    type: string
+                name:
+                    description: The name of the file.
+                    type: string
+                mime:
+                    description: The mime type of the file.
+                    type: string
+                file:
+                    description: The file.
+                    schema:
+                        $ref: '#/components/schemas/BaseFile'
+                meta:
+                    description: The meta data of the file.
+                    schema:
+                        $ref: '#/components/schemas/FileMeta'
+                status:
+                    description: The status of the file.
+                    type: string
+        FileMeta:
+            type: object
+            properties:
+                service:
+                    description: The service of the file.
+                    type: string
+                download_limit:
+                    description: The download limit of the file.
+                    type: integer
+                expires_at:
+                    description: The expiration date of the file.
+                    type: string
+                    format: date-time
+                retrieval_limit:
+                    description: The retrieval limit of the file.
+                    type: integer
+        Url:
+            type: object
+            properties:
+                hash:
+                    description: The unique identifier of the file.
+                    type: string
+                name:
+                    description: The name of the file.
+                    type: string
+                mime:
+                    description: The mime type of the file.
+                    type: string
+                url:
+                    description: The file.
+                    type: string
+                meta:
+                    description: The meta data of the file.
+                    schema:
+                        $ref: '#/components/schemas/FileMeta'
+        MigrationData:
+            type: object
+            properties:
+                created_at:
+                    description: RFC-3339 datetime of when the file was created
+                    type: string
+                    format: date-time
+    securitySchemes:
+        ApiKey:
+            type: apiKey
+            in: header
+            name: X-Api-Key
+        BearerAuth:
+            type: http
+            scheme: bearer
+
+security:
+    - ApiKey: []
+    - BearerAuth:
+          - admin

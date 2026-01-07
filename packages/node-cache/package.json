@@ -1,0 +1,13 @@
+{
+    "name": "@recruiter/node-cache",
+    "version": "0.0.0",
+    "main": "index.js",
+    "type": "module",
+    "private": true,
+    "scripts": {
+        "clean": "rm -rf .turbo && rm -rf node_modules"
+    },
+    "dependencies": {
+        "node-cache": "^5.1.2"
+    }
+}

@@ -1,0 +1,556 @@
+openapi: 3.1.0
+info:
+    title: Organisations API
+    version: main
+    description: Service that manages Organisation records for the Recruiter platform
+
+externalDocs:
+    description: Architectural service specification (replace with sub-page)
+    url: https://cv-library.atlassian.net/wiki/spaces/AS/pages/3964796991/Greensite+Org+Service
+
+servers:
+    - url: https://organisations.eks-staging.resume-library.com
+      description: RL Staging
+
+tags:
+    - name: Infrastructure
+      description: Operational endpoints not providing direct functionality
+    - name: Organisations
+      description: Organisation management
+
+paths:
+    '/orgs':
+        post:
+            tags:
+                - Organisations
+            summary: Create a new organisation
+            description: Registers a new organisation in the system and provides its details in the response.
+            operationId: createOrganisation
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            anyOf:
+                                - $ref: '#/components/schemas/CreateOrganisationRequest'
+                                - type: object
+                        examples:
+                            minimal:
+                                summary: Minimal create payload
+                                value:
+                                    name: 'BestJobs Recruitment'
+                                    owner_user_hash: 'user.EwcCbQHXdSFyskN8It6BsgVPJvr'
+            responses:
+                '201':
+                    description: Created
+                    headers:
+                        Location:
+                            description: URL of the created resource (/orgs/{org_hash})
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Organisation'
+                '401':
+                    $ref: '#/components/responses/UnauthorizedError'
+                '409':
+                    description: Conflict
+                    $ref: '#/components/responses/DuplicateOrganisationError'
+                '422':
+                    description: Unprocessable Entity
+                    $ref: '#/components/responses/InvalidRequest'
+
+        get:
+            tags:
+                - Organisations
+            summary: Search organisations
+            description: >
+                Searches organisations by optional filters. If `status` is omitted, archived records are excluded by default.
+                Date filters are ISO-8601, normalised to UTC, and use exclusive bounds
+                (`created_from` < createdAt < `created_to`), with day-level filtering.
+            operationId: searchOrganisations
+            parameters:
+                - name: q
+                  in: query
+                  required: false
+                  description: Search by organisation name (substring match).
+                  schema:
+                      type: string
+                  example: Acme
+                - name: status
+                  in: query
+                  required: false
+                  description: Multiple status values ​​separated by commas. If omitted, archived records are excluded.
+                  schema:
+                      type: string
+                      enum: [active, blocked, pending, archived]
+                - name: created_from
+                  in: query
+                  required: false
+                  description: ISO-8601 datetime (normalised to UTC). Exclusive lower bound for createdAt (day-level).
+                  schema:
+                      type: string
+                      format: date-time
+                  example: '2025-01-01T00:00:00Z'
+                - name: created_to
+                  in: query
+                  required: false
+                  description: ISO-8601 datetime (normalised to UTC). Exclusive upper bound for createdAt (day-level).
+                  schema:
+                      type: string
+                      format: date-time
+                  example: '2025-12-31T00:00:00Z'
+                - name: owner
+                  in: query
+                  required: false
+                  description: Filter organisations by owner user hash.
+                  schema:
+                      $ref: '#/components/schemas/OwnerUserHash'
+                  example: 'user.EwcCbQHXdSFyskN8It6BsgVPJvr'
+            responses:
+                '200':
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [orgs]
+                                properties:
+                                    orgs:
+                                        type: array
+                                        items:
+                                            $ref: '#/components/schemas/Organisation'
+                            examples:
+                                empty:
+                                    summary: No results
+                                    value:
+                                        orgs: []
+                                one:
+                                    summary: One result
+                                    value:
+                                        orgs:
+                                            - org_hash: 'org.Eyz5VWv0fMiKIp22Lsdh9M2rtbk'
+                                              account_hash: 'account.Eyz5VWknK3HfhlW47uYXCJSqcnKF'
+                                              ledger_hash: null
+                                              name: 'Test Acme Corp 29/10'
+                                              status: 'pending'
+                                              contact: null
+                '400':
+                    description: Bad Request — invalid query parameters
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: './openapi/standards/problem-details.v1.yaml#/components/schemas/ApiProblem'
+                '401':
+                    $ref: '#/components/responses/UnauthorizedError'
+                '422':
+                    description: Unprocessable Entity — validation failed
+                    $ref: '#/components/responses/InvalidRequest'
+
+    /orgs/{hash}/block:
+        post:
+            tags:
+                - Organisations
+            summary: Block an organisation
+            description: >
+                Sets the organisation's `status` to `blocked`.
+                Can set the status `blocked` with `org_hash` or `account_hash`
+                Emits an `OrganisationUpdated` event containing the updated status.  
+                If the organisation is already blocked, this is a no-op and still returns 200.
+                If the organisation is archived (soft-deleted), this returns a 404 and no changes are made.
+            operationId: blockOrganisation
+            parameters:
+                - name: hash
+                  in: path
+                  required: true
+                  schema:
+                      $ref: '#/components/schemas/OrganisationHashOrAccountHash'
+            responses:
+                '200':
+                    description: Organisation blocked successfully
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Organisation'
+                            examples:
+                                blocked:
+                                    summary: Blocked successfully
+                                    value:
+                                        org_hash: 'org.Eyz5VWv0fMiKIp22Isdh9M2rtbk'
+                                        account_hash: 'account.Eyz5VWvknK3fEHwI47uYXCJSqcnKF'
+                                        ledger_hash: null
+                                        name: 'Test Acme Corp 29/10'
+                                        status: 'blocked'
+                                        contact: null
+                '400':
+                    description: Invalid Request
+                    $ref: '#/components/responses/InvalidRequest'
+                '401':
+                    $ref: '#/components/responses/UnauthorizedError'
+                '404':
+                    $ref: '#/components/responses/OrganisationNotFoundError'
+
+    /orgs/{hash}:
+        delete:
+            tags:
+                - Organisations
+            summary: Soft-delete Organisation (idempotent)
+            description: Soft-deletes an organisation by setting its state to archived.
+            operationId: deleteOrganisation
+            parameters:
+                - name: hash
+                  in: path
+                  required: true
+                  schema:
+                      $ref: '#/components/schemas/OrganisationHashOrAccountHash'
+            responses:
+                '204':
+                    description: No Content — archived or already archived.
+                '401':
+                    $ref: '#/components/responses/UnauthorizedError'
+                '403':
+                    $ref: '#/components/responses/ForbiddenError'
+                '404':
+                    description: Not Found
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: './openapi/standards/problem-details.v1.yaml#/components/schemas/ApiProblem'
+
+        get:
+            parameters:
+                - name: hash
+                  in: path
+                  required: true
+                  schema:
+                      $ref: '#/components/schemas/OrganisationHashOrAccountHash'
+            tags:
+                - Organisations
+            summary: Get a single organisation
+            operationId: getOrganisation
+            responses:
+                '200':
+                    description: Organisation retrieved
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Organisation'
+                            examples:
+                                sample:
+                                    summary: Example organisation
+                                    value:
+                                        org_hash: 'org.Eyz5VWv0fMiKIp22Lsdh9M2rtbk'
+                                        account_hash: 'account.Eyz5VWknK3HfhlW47uYXCJSqcnKF'
+                                        ledger_hash: null
+                                        name: 'Test Acme Corp 29/10'
+                                        status: 'pending'
+                                        contact: null
+                '401':
+                    $ref: '#/components/responses/UnauthorizedError'
+                '404':
+                    $ref: '#/components/responses/OrganisationNotFoundError'
+
+        put:
+            tags:
+                - Organisations
+            summary: Update an organisation (full replacement)
+            description: Full update (PUT semantics). Contact must be either both fields present and valid, or null to clear.
+            operationId: updateOrganisation
+            parameters:
+                - name: hash
+                  in: path
+                  required: true
+                  schema:
+                      $ref: '#/components/schemas/OrganisationHashOrAccountHash'
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/OrganisationPut'
+                        examples:
+                            with_contact:
+                                summary: Replace organisation including contact
+                                value:
+                                    name: 'Acme Corp Updated'
+                                    account_hash: 'account.XYZ123abc'
+                                    ledger_hash: null
+                                    contact:
+                                        email: 'owner@acme.test'
+                                        phone: '+447911123456'
+                            no_contact:
+                                summary: Clear contact
+                                value:
+                                    name: 'Acme Corp No Contact'
+                                    account_hash: 'account.XYZ123abc'
+                                    ledger_hash: null
+                                    contact: null
+            responses:
+                '200':
+                    description: Organisation updated successfully
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Organisation'
+                '400':
+                    $ref: '#/components/responses/InvalidRequest'
+                '401':
+                    $ref: '#/components/responses/UnauthorizedError'
+                '403':
+                    $ref: '#/components/responses/ForbiddenError'
+                '404':
+                    $ref: '#/components/responses/OrganisationNotFoundError'
+                '422':
+                    $ref: '#/components/responses/InvalidRequest'
+
+    /orgs/{hash}/verify:
+        post:
+            tags:
+                - Organisations
+            summary: Verify organisation (activate)
+            description: Sets the organisation status to active and returns the updated resource.
+            operationId: verifyOrganisation
+            parameters:
+                - name: hash
+                  in: path
+                  required: true
+                  schema:
+                      $ref: '#/components/schemas/OrganisationHashOrAccountHash'
+            responses:
+                '200':
+                    description: Verified.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Organisation'
+                            examples:
+                                activated:
+                                    summary: Organisation activated
+                                    value:
+                                        org_hash: 'org.Eyz5VWv0fMiKIp22Isdh9M2rtbk'
+                                        account_hash: 'account.Eyz5VWvknK3fEHwI47uYXCJSqcnKF'
+                                        ledger_hash: null
+                                        name: 'Test Acme Corp 29/10'
+                                        status: 'active'
+                                        contact: null
+                '401':
+                    $ref: '#/components/responses/UnauthorizedError'
+                '404':
+                    $ref: '#/components/responses/OrganisationNotFoundError'
+
+components:
+    schemas:
+        CreateOrganisationRequest:
+            type: object
+            required:
+                - name
+                - owner_user_hash
+            properties:
+                name:
+                    type: string
+                    maxLength: 255
+                owner_user_hash:
+                    $ref: '#/components/schemas/OwnerUserHash'
+                contact:
+                    $ref: '#/components/schemas/OrganisationContact'
+
+        Organisation:
+            type: object
+            properties:
+                org_hash:
+                    $ref: '#/components/schemas/OrganisationHash'
+                name:
+                    type: string
+                    examples:
+                        - 'Acme Corporation'
+                account_hash:
+                    $ref: '#/components/schemas/AccountHash'
+                ledger_hash:
+                    $ref: '#/components/schemas/LedgerHash'
+                status:
+                    type: string
+                    enum: [active, blocked, pending, archived]
+                contact:
+                    oneOf:
+                        - $ref: '#/components/schemas/OrganisationContact'
+                        - type: 'null'
+
+        OrganisationPut:
+            type: object
+            required:
+                - name
+                - account_hash
+                - ledger_hash
+                - contact
+            properties:
+                name:
+                    type: string
+                    examples:
+                        - 'Acme Corporation'
+                account_hash:
+                    $ref: '#/components/schemas/AccountHash'
+                ledger_hash:
+                    $ref: '#/components/schemas/LedgerHash'
+                contact:
+                    oneOf:
+                        - $ref: '#/components/schemas/OrganisationContactPut'
+                        - type: 'null'
+
+        OrganisationHash:
+            type: string
+            pattern: '^org.[a-zA-Z0-9]+$'
+            examples:
+                - 'org.EwcCbQHXdSFyskN8It6BsgVPJvr'
+
+        AccountHash:
+            type: string
+            pattern: '^account.[a-zA-Z0-9]+$'
+            examples:
+                - 'account.HXdSskN8ItEwcCbQ6BsgVPFyJvr'
+
+        OwnerUserHash:
+            type: string
+            description: A user identifier referencing a recruiter user from the authentication service.
+            pattern: '^user.[a-zA-Z0-9]+$'
+            examples:
+                - 'user.EwcCbQHXdSFyskN8It6BsgVPJvr'
+
+        LedgerHash:
+            type: string
+            nullable: true
+            pattern: '^ledger.[a-zA-Z0-9]+$'
+            examples:
+                - 'ledger.BsgVPFHXdSskNCbQ68ItEwcyJvr'
+
+        PhoneNumber:
+            type: string
+            description: |
+                An international phone number in E.164 format. Include both the `+` prefix as well as country and area codes.
+            examples:
+                - '+447123456789'
+
+        OrganisationContact:
+            type: object
+            additionalProperties: false
+            description: |
+                Optional contact details for an organisation. Either field may be supplied.
+            properties:
+                email:
+                    oneOf:
+                        - type: string
+                          format: email
+                        - type: 'null'
+                phone:
+                    oneOf:
+                        - $ref: '#/components/schemas/PhoneNumber'
+                        - type: 'null'
+            example:
+                email: 'user@example.com'
+                phone: '+447123456789'
+
+        OrganisationHashOrAccountHash:
+            anyOf:
+                - $ref: '#/components/schemas/OrganisationHash'
+                - $ref: '#/components/schemas/AccountHash'
+
+        OrganisationContactPut:
+            type: object
+            additionalProperties: false
+            required: [email, phone]
+            properties:
+                email:
+                    type: string
+                    format: email
+                phone:
+                    $ref: '#/components/schemas/PhoneNumber'
+            example:
+                email: 'user@example.com'
+                phone: '+447123456789'
+
+    responses:
+        UnauthorizedError:
+            description: Unauthorized - valid JWT token required
+            content:
+                application/problem+json:
+                    schema:
+                        $ref: './openapi/standards/problem-details.v1.yaml#/components/schemas/ApiProblem'
+                    examples:
+                        unauthorized:
+                            value:
+                                type: '/problems/unauthorized'
+                                title: 'Unauthorized'
+                                detail: 'Valid JWT token required'
+                                status: 401
+                        invalid_jwt:
+                            value:
+                                type: '/problems/invalid-jwt'
+                                title: 'Invalid JWT token'
+                                status: 401
+
+        ForbiddenError:
+            description: Forbidden - user does not have permission to modify this organisation
+            content:
+                application/problem+json:
+                    schema:
+                        $ref: './openapi/standards/problem-details.v1.yaml#/components/schemas/ApiProblem'
+                    examples:
+                        forbidden:
+                            value:
+                                type: '/problems/forbidden'
+                                title: 'Forbidden'
+                                detail: 'You do not have permission to modify this organisation'
+                                status: 403
+
+        OrganisationNotFoundError:
+            description: Organisation not found or is archived
+            content:
+                application/problem+json:
+                    schema:
+                        $ref: './openapi/standards/problem-details.v1.yaml#/components/schemas/ApiProblem'
+                    examples:
+                        organisation_not_found:
+                            value:
+                                type: '/problems/organisation-not-found'
+                                title: 'Organisation not found'
+                                details: 'Organisation hash: org.EwcCbQHXdSFyskN8It6BsgVPJvr'
+
+        DuplicateOrganisationError:
+            description: Organisation with matching details already exists
+            content:
+                application/problem+json:
+                    schema:
+                        $ref: './openapi/standards/problem-details.v1.yaml#/components/schemas/ApiProblem'
+                    examples:
+                        duplicate_organisation:
+                            value:
+                                type: '/problems/duplicate-organisation'
+                                title: 'Duplicate organisation'
+                                details: 'Organisation with matching details already exists'
+                                status: 409
+
+        InvalidRequest:
+            description: Invalid request parameters
+            content:
+                application/problem+json:
+                    schema:
+                        $ref: './openapi/standards/problem-details.v1.yaml#/components/schemas/InvalidRequest'
+                    examples:
+                        invalid_request:
+                            value:
+                                type: '/problems/invalid-request'
+                                title: 'Validations failed'
+                                details: 'See more under `violations` key'
+                                errors:
+                                    propertyPath: 'name'
+                                    message: 'name is required'
+                                status: 422
+
+    securitySchemes:
+        bearerAuth:
+            type: http
+            scheme: bearer
+            bearerFormat: JWT
+
+security:
+    - bearerAuth: []

@@ -1,0 +1,2390 @@
+---
+openapi: 3.1.0
+info:
+    version: 1.0.0
+    title: Job Search
+    description: |
+        The Job Search API allows the components in the CV-Library Group platform
+        to find jobs that match a set of criteria. This feature is at the core of
+        many of the most important features in our platform.
+
+        Fundamentally, the API has a single endpoint, `/jobs`, which does most of
+        the work. That endpoint is [described in full below][get jobs].
+
+        ### API Versioning
+
+        API versioning is controlled via an application-specific `version`
+        parameter added to the `Accept` and `Content-Type` headers (like those
+        described in [RFC 2046 §1]). The value of this parameter should be a
+        [semantic version] string. A string that is missing the "patch" or that
+        contains only the "major" components is also valid, in which case they
+        will be interpreted as if the missing fields were set to `0`.
+
+        A version is deemed to satisfy another if it is greater than or equal
+        to the other, but they share the same major component.
+
+        For example, the string `1.2.3` can be satisfied with an API with any of
+        the following versions: `1.2.3`, `1.2.9`, `1.9.0`. However, it is not
+        compatible with versions `1.1.3`, `1.2.2`, `2.0.0`, or `0.9.9`. The string
+        `1.2` behaves as if it had been set to `1.2.0`.
+
+        A request with an `Accept` header with a value like
+        `application/json;version=1.2` would communicate to the server that
+        they expect to receive a response from the API identified with version
+        `1.2.0` or any of the patch releases in that series.
+
+        The server will attempt to fulfil this request with any compatible API
+        handler. If it is able, it will send the version of the API that was used
+        to generate the response as the `version` parameter of the `Content-Type`
+        header (eg. `Content-Type: application/json;version=1.2.3`). Note that
+        unless the request fully specifies a version, the server is free to use any
+        compatible version to respond. If the server does not support any
+        compatible API versions, it will send back a 406 response like the one
+        described below.
+
+        Requests can also specify the version of the resource being sent as the
+        `version` parameter of the `Content-Type`. Like above, if the server does
+        not support parsing requests of the given version a 406 response will be
+        sent back.
+
+        Clients are free to set the versions of their `Content-Type` and `Accept`
+        headers to any valid version strings: they do not need to match (or even
+        be compatible with each other).
+
+        ### Labelled Searches
+
+        #### `jbe`
+
+        JBE searches have slightly different weights and behaviours which we
+        will add to this document as they become clearer.
+
+        [get jobs]: #/paths/~1jobs/get
+        [RFC 2046 §1]: https://www.rfc-editor.org/rfc/rfc2046.html#section-1
+        [semantic version]: https://semver.org
+
+servers:
+    - url: https://job-search.cv-library.co.uk
+      description: Production server for UK based job searches.
+    - url: https://job-search.resume-library.com
+      description: Production server for US based job searches.
+    - url: https://staging-job-search.cv-library.co.uk
+      description: Staging server for UK based job searches.
+    - url: https://staging-job-search.resume-library.com
+      description: Staging server for US based job searches.
+
+paths:
+    /autocomplete/{field}:
+        get:
+            summary: Autocomplete search terms
+            description: |
+                This endpoint can be used to generate a list of suggested terms
+                from a partial input. The terms suggested will contain this input
+                and will be returned sorted from what is considered from most to
+                least usefulness.
+
+                Autocomplete suggestions apply to specific supported job fields.
+                The field to autocomplete for can be set with the `field` parameter
+                in the path. When this is set to a supported field, the response
+                will contain suggestions that can be used as the value of the
+                parameter of the same name in a job search. If the field is not
+                supported, a 404 Not Found response will be generated instead.
+
+                For example, a query on `/autocomplete/title` will return a list
+                of possible job titles each of which will be suitable to be used
+                as the value of the `title` parameter in [a job search].
+
+                Requesting an autocomplete requires an input seed string, which must
+                be passed as the `value` query parameter. A request that is missing
+                this input will receive a 400 Bad Request response.
+
+                [a job search]: #/paths/~1jobs/get
+            parameters:
+                - in: path
+                  name: field
+                  description: |
+                      The field to autocomplete for.
+                  example: title
+                  schema:
+                      type: string
+                      enum:
+                          - keyword
+                          - title
+                  required: true
+                - in: query
+                  name: value
+                  description: |
+                      The string to complete. Suggested terms will be suggestions for
+                      the requested field that contain this string
+                  schema:
+                      type: string
+                  minLength: 3
+                  required: true
+                - in: query
+                  name: limit
+                  description: |
+                      The maximum number of returned suggestions
+                  schema:
+                      type: number
+                  minValue: 0
+                  default: 5
+                - $ref: '#/components/parameters/category'
+                - $ref: '#/components/parameters/location'
+                - $ref: '#/components/parameters/contract'
+
+            responses:
+                200:
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                type: array
+                                items:
+                                    type: string
+                                    minLength: 1
+                            examples:
+                                A result:
+                                    description: |
+                                        Autocomplete data
+                                    value:
+                                        - Sales
+                                        - Sales Associate
+
+                400:
+                    description: Bad Request
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Errors'
+                            examples:
+                                Missing input:
+                                    description: |
+                                        A request that did not include the `value` query parameter.
+                                    value:
+                                        message: >
+                                            The `value` query parameter is needed for an autocomplete
+                                            request
+                                        code: argument:missing
+
+                404:
+                    description: Not Found
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Errors'
+                            examples:
+                                Unsupported field:
+                                    description: |
+                                        Autocomplete was requested for a field that is unknown or not
+                                        supported
+                                    value:
+                                        message: >
+                                            Unknown or unsupported job field to autocomplete
+                                        code: argument:invalid
+
+    /job/{id}:
+        get:
+            summary: Returns data for a single job
+            parameters:
+                - in: path
+                  name: id
+                  description: |
+                      The ID of the job to retrieve data for. This job can be one of the
+                      new string IDs or one of the legacy numeric ones.
+                  schema:
+                      type: string
+                  required: true
+                  examples:
+                      A string ID:
+                          value: jWRsqSoLankC1wVvos4A-Y6Z7ur1dEBqdnVvqzqACtM
+                      A legacy numeric ID:
+                          value: 206214487
+
+            responses:
+                200:
+                    description: Job data
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: |
+                                    The results of fetching a job
+                                properties:
+                                    apply_type:
+                                        description: |
+                                            The method a candidate must apply through
+                                        type: string
+                                        enum:
+                                            - external
+                                            - email
+                                            - api
+                                    apply_url:
+                                        description: |
+                                            The URL the candidate can use to apply
+                                        type: string
+                                        minLength: 10
+                                        pattern: '^https?://'
+                                    category:
+                                        description: |
+                                            A list with the categories that apply to this job
+                                        type: array
+                                        items:
+                                            type: string
+                                            example:
+                                                - Accounting|Cashier
+                                                - Retail|Retail Cashier
+                                    class:
+                                        $ref: '#/components/schemas/JobClass'
+                                    contract:
+                                        $ref: '#/components/schemas/JobContracts'
+                                    cpc:
+                                        type: object
+                                        properties:
+                                            base:
+                                                type: number
+                                            currency:
+                                                type: string
+                                            web_boost:
+                                                type: number
+                                    description:
+                                        type: string
+                                        description: |
+                                            The job description. This description will include
+                                            formatting in the form of a validated subset of
+                                            HTML tags.
+                                    deduplication:
+                                        $ref: '#/components/schemas/Deduplication'
+                                    group:
+                                        type: object
+                                        description: |
+                                            A map of groups this job belongs to. Each key will
+                                            indicate a different group type.
+                                        additionalProperties: false
+                                        minProperties: 1
+                                        patternProperties:
+                                            '^[a-z]+$':
+                                                type: object
+                                                description: |
+                                                    Data describing the group this job belongs to
+                                                properties:
+                                                    count:
+                                                        type: integer
+                                                        description: |
+                                                            The number of other elements in this group.
+                                                            This number does _not_ include the current job.
+                                                    id:
+                                                        type: string
+                                                        description: |
+                                                            The ID of the group this job belongs to. This
+                                                            ID can be used to retrieve more detailed
+                                                            information about the group, such as details
+                                                            on every element.
+
+                                                            For example, this can be used as the value of
+                                                            the `group` parameter in the [job search]
+                                                            endpoint to restrict search results to that
+                                                            group.
+
+                                                            [job search]: #/paths/~1jobs/get
+                                                required:
+                                                    - id
+                                                    - count
+                                    id:
+                                        type: string
+                                        description: |
+                                            The ID of the job. This will be the new string ID for
+                                            the job even if this is a response for a query that
+                                            used one of the legacy numeric IDs.
+                                        pattern: '^[a-zA-Z0-9-]{43}$'
+                                    location:
+                                        type: object
+                                        properties:
+                                            canonical:
+                                                type: string
+                                            city:
+                                                type: string
+                                            country:
+                                                type: string
+                                            id:
+                                                type: integer
+                                            name:
+                                                type: string
+                                            point:
+                                                type: object
+                                                properties:
+                                                    lat:
+                                                        type: integer
+                                                    lon:
+                                                        type: integer
+                                            postcode:
+                                                type: string
+                                            state:
+                                                type: string
+                                    logo:
+                                        id:
+                                            type: string
+                                            description: |
+                                                The ID of the logo. This is also referred to as the
+                                                "hash" in some of our other services.
+                                        path:
+                                            type: string
+                                            description: |
+                                                The URL to the logo to be displayed with this job
+                                            minLength: 10
+                                            pattern: '^https?://'
+                                    posting:
+                                        type: object
+                                        properties:
+                                            account_id:
+                                                type: integer
+                                            account_name:
+                                                type: string
+                                            account_type:
+                                                type: string
+                                            contact_phone:
+                                                type: string
+                                            contact_name:
+                                                type: string
+                                            date:
+                                                type: string
+                                                format: date-time
+                                            employer_name:
+                                                type: string
+                                            partner_id:
+                                                type: integer
+                                            partner_name:
+                                                type: string
+                                            source:
+                                                type: string
+                                            user_id:
+                                                type: integer
+                                            user_name:
+                                                type: string
+                                    salary:
+                                        type: object
+                                        properties:
+                                            annual_max:
+                                                type: number
+                                                description: |
+                                                    The job's maximum salary, normalised per annum
+                                            annual_min:
+                                                type: number
+                                                description: |
+                                                    The job's minimum salary, normalised per annum
+                                            currency:
+                                                type: string
+                                                description: |
+                                                    The currency used for the job's salary, as
+                                                    an [ISO-4217] three-letter alphabetical
+                                                    currency code.
+
+                                                    [ISO-4217]: https://www.iso.org/iso-4217-currency-codes.html
+                                            description:
+                                                type: string
+                                                description: |
+                                                    A string of text that optionally accompanies the
+                                                    salary providing additional context
+                                            max:
+                                                type: number
+                                                description: |
+                                                    The top of the salary range for this job
+                                            min:
+                                                type: number
+                                                description: |
+                                                    The bottom of the salary range for this job
+                                            period:
+                                                $ref: '#/components/schemas/SalaryPeriod'
+                                    title:
+                                        type: string
+                                        description: |
+                                            The sanitised title of this job, ready for display.
+                                    direct_apply_jobid:
+                                        type: string
+                                        description: |
+                                            The job ID used in direct apply journeys, as supplied
+                                            by the integrated partner.
+                                    direct_apply_url:
+                                        type: string
+                                        description: |
+                                            The URL a candidate should be redirected to in order
+                                            to complete a direct apply.
+                                    direct_apply_questions_url:
+                                        type: string
+                                        description: |
+                                            If present, this URL can be used to fetch additional
+                                            questions the candidate must answer during the apply journey.
+                                    external_id:
+                                        type: string
+                                        description: |
+                                            The job ID as used by the job provider or partner.
+                                            For RL this maps to `their_id`, for CVL it's `external_id`.
+                            examples:
+                                A result:
+                                    description: |
+                                        The data for a job
+                                    value:
+                                        id: x1QX92uA-o-iyE1CT53KfkdgTX0od1L9IeXM1eOwNTY
+                                        apply_type: email
+                                        apply_url: https://www-master.ci.resume-library.com/job/apply/201959826
+                                        class: standard
+                                        contract:
+                                            - contract
+                                        cpc:
+                                            currency: USD
+                                        deduplication: deadbeefdeadbeefdeadbeefdeadbeef
+                                        description: A job you can do to get money to do things
+                                        flags:
+                                            - rl:123456789
+                                        group:
+                                            location:
+                                                id: deafbabedeafbabedeafbabedeafbabe
+                                                count: 42
+                                        logo:
+                                            id: deadbeef
+                                            path: https://resume-library.com/company-logos/deadbeef_s.png?123456789
+                                        location:
+                                            id: 4781530
+                                            point:
+                                                lat: 38.9615
+                                                lon: -77.3418
+                                            name: 20190, Virginia
+                                            country: United States
+                                            state: Virginia
+                                            city: Reston
+                                        posting:
+                                            date: 2024-09-19T15:14:02Z
+                                            account_id: 12345
+                                            account_name: ABC Consulting
+                                            account_type: staffing_agency
+                                            contact_phone: (123) 456-7890
+                                            contact_name: Rhonda Santis
+                                            employer_name: ABC Consulting
+                                            partner_id: 975017
+                                            partner_name: Abado
+                                            source: resume_library
+                                            user_id: 18538267
+                                            user_name: Diego Abrahamsson
+                                        salary:
+                                            currency: US
+                                            period: hour
+                                            min: 55
+                                            max: 60
+                                            annual_min: 107250
+                                            annual_max: 117000
+                                        title: Front-End Angular Developer
+                                        direct_apply_jobid: 875afab0-4427-4d98-bb64-2c387d3d23e1
+                                        direct_apply_url: https://direct.apply.platform/job/875afab0
+                                        direct_apply_questions_url: https://direct.apply.platform/job/875afab0/questions
+                                        external_id: XREF-203948
+
+                404:
+                    description: Not Found
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Errors'
+
+    /job/{id}/similar:
+        get:
+            summary: Returns a collection of similar jobs
+            parameters:
+                - in: path
+                  name: id
+                  description: |
+                      The ID of the job to base similarity on. This job can be one of the
+                      new string IDs or one of the legacy numeric ones. This search leverages
+                      the underlying database's similarity search capabilities.
+                  schema:
+                      type: string
+                  required: true
+                  examples:
+                      A string ID:
+                          value: jWRsqSoLankC1wVvos4A-Y6Z7ur1dEBqdnVvqzqACtM
+                      A legacy numeric ID:
+                          value: 206214487
+                - in: query
+                  name: limit
+                  description: |
+                      The maximum number of returned jobs. This is capped at 1000.
+                  schema:
+                      type: integer
+                      minimum: 1
+                      maximum: 100
+                      default: 10
+            responses:
+                200:
+                    description: Search results
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Response'
+                            examples:
+                                A result:
+                                    description: |
+                                        List of similar jobs. This is identical to a normal job search
+                                        where no facet, filter nor pagination options are set.
+                                    value:
+                                        meta:
+                                            total: 1
+                                        results:
+                                            - applications: 203
+                                              category:
+                                                  - /Accounting/Cashier
+                                                  - /Retail/Retail Cashier
+                                              contract:
+                                                  - permanent
+                                              deduplication: acbd18db4cc2f85cedef654fccc4a4d8
+                                              description: Are you passionate about IoT? Come work for us!
+                                              employer: AppSpec IT Solutions
+                                              flags:
+                                                  - premium
+                                                  - featured
+                                                  - quick_apply
+                                              id: 2ec2be58ae4874fa5e4c31175d05d4c6c8dba6a4a9612c52616315bae3cf0627
+                                              location: /locations/geonames/2649322
+                                              logo: 27c88cc26072851afbc07a5e372acb83511f373b3e29a19e254ffb7558954199
+                                              partner:
+                                                  name: Job2Evolve
+                                                  id: 336788
+                                              posted: 2022-01-01T10:30:30Z
+                                              account:
+                                                  id: 123
+                                                  name: Global Recruiters LTD
+                                                  type: Recruitment Agency
+                                              apply_type: api
+                                              salary:
+                                                  currency: USD
+                                                  min: 2000
+                                                  max: 3000
+                                                  annual_min: 24000
+                                                  annual_max: 36000
+                                                  period: month
+                                              title: Solutions Architect
+                                              value: 0.2
+
+                406:
+                    description: Not Acceptable
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Errors'
+                            examples:
+                                Invalid argument:
+                                    value:
+                                        message: >
+                                            Requested API version is invalid. Possible values: `v1`, `v2`
+                                        code: argument:invalid
+
+                5XX:
+                    description: Server Error
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Errors'
+                            example:
+                                - code: server:exception
+                                  message: >
+                                      An unexpected error has occurred: Unable to reticulate splines
+
+    /jobs:
+        get: &search
+            summary: Run a job search
+            description: |
+                This endpoint runs a job search and returns job data. None of the
+                parameters described below are mandatory: every field is optional.
+                As parameters are added, they restrict the matching set of jobs, which
+                means that running a search with no parameters is the same as running
+                a search that will match all jobs.
+
+                ### Ranges
+
+                Wherever this endpoint accepts a range, these will always follow a
+                similar and predictable pattern, with a lower and an upper bound
+                separated by a tilde (`~`). In all cases, either the start or the end
+                can be left unspecified, in which case the range will be open ended in
+                that direction. One of them _must_ be present.
+
+                Regardless of the unit, the start of the range will always be
+                inclusive, while the end will always be exclusive. This makes it easy
+                to maintain a consistent pattern even when using units that have a
+                variable length (like months), and it simplifies avoiding overlapping
+                ranges.
+
+                #### Date Ranges
+
+                Date ranges (such as `posted`) specify a time period during which
+                the specified attribute must fall.
+
+                Bounds in the date range must be [ISO-8061] compliant date strings,
+                with or without a time component.
+
+                [ISO-8061]: https://www.iso.org/iso-8601-date-and-time-format.html
+
+                ### Logical Operations
+
+                All parameters are `AND`'ed together, such that each additional one
+                further refines the search. With few exceptions (such as `order` and
+                `limit`) most parameters can be set multiple times, and the same rule
+                applies in that case: each value will be `AND`'ed with the other values.
+
+                Additionally, most parameters described below can be set as
+                comma-separated lists of values (some notable exceptions are the
+                boolean flags and the pagination parameters). When used in this way, the
+                provided values will be `OR`'ed together with others in that same list,
+                such that any single one needs to match in order for a job to be in the
+                result set.
+
+                ### Negations
+
+                Setting the same parameter multiple times with separate values will
+                result in a query that is unlikely to match. But this can be used
+                together with parameter negation, which will interpret the values as
+                criteria that _must not_ match. This is done by adding a single
+                preceding bang (`!`) after the key (that is, only one bang even if the
+                parameter is set to a comma-separated list of values).
+
+                ### Pagination
+
+                Since search results will likely include a large number of results,
+                responses are capped at 1000 entries, or at any other lower value set
+                with the `limit` parameter.
+
+                Results after this limit are available in the following "pages", and
+                these can be accessed in one of two ways: with the `offset` parameter,
+                or by using the `cursor` parameter to stream results.
+
+                If present, the `offset` parameter should be set to the number of
+                records that should be skipped when returning results. With a limit of
+                50, the first page would include the first 50 jobs. If `offset` was set
+                to 50, the first 50 records (those in the first page) would be skipped,
+                and the records shown would be those in the next page. This method of
+                pagination is compatible with custom sorting options (set with the
+                `order` parameter) at the expense of some processing speed.
+
+                If sorting order is unimportant, the `cursor` parameter can be used
+                _instead_ of `offset` to iterate over results as fast as possible (it is
+                an error to specify both).
+
+                In order to use the cursor, the first request should set that parameter
+                to `*` to enable the feature and request the first batch of results.
+                When enabled, the server will include a new `cursor` key on its
+                response pointing to the next set of results. If this new cursor is set
+                as the value for the `cursor` parameter in subsequent requests, the
+                response will receive the next set of results.
+
+                For more details on how this is implemented in Solr, see the [Solr
+                documentation].
+
+                [Solr documentation]: https://solr.apache.org/guide/solr/9_0/query-guide/pagination-of-results.html#fetching-a-large-number-of-sorted-results-cursors
+            parameters:
+                # Search criteria
+                - $ref: '#/components/parameters/account'
+                - $ref: '#/components/parameters/account_type'
+                - $ref: '#/components/parameters/applicant'
+                - $ref: '#/components/parameters/candidate'
+                - $ref: '#/components/parameters/category'
+                - $ref: '#/components/parameters/class'
+                - $ref: '#/components/parameters/contract'
+                - $ref: '#/components/parameters/employer'
+                - $ref: '#/components/parameters/facet'
+                - $ref: '#/components/parameters/group'
+                - $ref: '#/components/parameters/id'
+                - $ref: '#/components/parameters/keyword'
+                - $ref: '#/components/parameters/location'
+                - $ref: '#/components/parameters/partner'
+                - $ref: '#/components/parameters/posted'
+                - $ref: '#/components/parameters/salary'
+                - $ref: '#/components/parameters/title'
+                # Boolean flags
+                - $ref: '#/components/parameters/highlight'
+                - $ref: '#/components/parameters/spellcheck'
+                # Pagination
+                - $ref: '#/components/parameters/cursor'
+                - $ref: '#/components/parameters/limit'
+                - $ref: '#/components/parameters/offset'
+                - $ref: '#/components/parameters/order'
+
+            responses: &responses
+                200:
+                    description: Search results
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Response'
+                            examples:
+                                A result:
+                                    description: |
+                                        When not using a pagination method, no cursor is returned.
+                                    value:
+                                        meta:
+                                            total: 1
+                                        results:
+                                            - applications: 203
+                                              category:
+                                                  - /Accounting/Cashier
+                                                  - /Retail/Retail Cashier
+                                              class: standard
+                                              contract:
+                                                  - permanent
+                                              deduplication: acbd18db4cc2f85cedef654fccc4a4d8
+                                              description: Are you passionate about IoT? Come work for us!
+                                              employer: AppSpec IT Solutions
+                                              flags:
+                                                  - premium
+                                                  - featured
+                                                  - quick_apply
+                                              id: 2ec2be58ae4874fa5e4c31175d05d4c6c8dba6a4a9612c52616315bae3cf0627
+                                              location: /locations/geonames/2649322
+                                              logo: 27c88cc26072851afbc07a5e372acb83511f373b3e29a19e254ffb7558954199
+                                              partner:
+                                                  name: Job2Evolve
+                                                  id: 336788
+                                              posted: 2022-01-01T10:30:30Z
+                                              account:
+                                                  id: 123
+                                                  name: Global Recruiters LTD
+                                                  type: Recruitment Agency
+                                              apply_type: api
+                                              salary:
+                                                  currency: USD
+                                                  min: 2000
+                                                  max: 3000
+                                                  annual_min: 24000
+                                                  annual_max: 36000
+                                                  period: month
+                                              title: Solutions Architect
+                                              value: 0.2
+                                With spellcheck enabled:
+                                    description: |
+                                        Enabling `spellcheck` returns the `spellcheck` with
+                                        suggestions for the given keywords.
+                                    value:
+                                        meta:
+                                            total: 0
+                                            spellcheck: 'PHP developer'
+                                        results: []
+
+                                With cursor:
+                                    description: |
+                                        If the `cursor` parameter is set on the request, cursor
+                                        pagination will be enabled, and a new `cursor` will be
+                                        sent with the response. A request wishing to continue this
+                                        pagination should send this back as the value of the
+                                        `cursor` key on the next request.
+                                    value:
+                                        meta:
+                                            total: 1
+                                            cursor: AoF/Pg==
+                                        results:
+                                            - applications: 203
+                                              category:
+                                                  - /Accounting/Cashier
+                                                  - /Retail/Retail Cashier
+                                              class: standard
+                                              contract:
+                                                  - permanent
+                                              deduplication: acbd18db4cc2f85cedef654fccc4a4d8
+                                              description: Are you passionate about IoT? Come work for us!
+                                              employer: AppSpec IT Solutions
+                                              flags:
+                                                  - premium
+                                                  - featured
+                                                  - quick_apply
+                                              id: 2ec2be58ae4874fa5e4c31175d05d4c6c8dba6a4a9612c52616315bae3cf0627
+                                              location: /locations/geonames/2649322
+                                              logo: 27c88cc26072851afbc07a5e372acb83511f373b3e29a19e254ffb7558954199
+                                              partner:
+                                                  name: Job2Evolve
+                                                  id: 336788
+                                              posted: 2022-01-01T10:30:30Z
+                                              account:
+                                                  id: 123
+                                                  name: Global Recruiters LTD
+                                                  type: Recruitment Agency
+                                              apply_type: email
+                                              salary:
+                                                  currency: EUR
+                                                  min: 12
+                                                  max: 15
+                                                  annual_min: 23088
+                                                  annual_max: 28860
+                                                  period: hour
+                                              title: Web Developer
+                                              value: 0.2
+                                With facets:
+                                    value:
+                                        meta:
+                                            total: 1
+                                            facets:
+                                                locations:
+                                                    Richmond, Virginia: 1
+                                        results:
+                                            - applications: 203
+                                              category:
+                                                  - /Accounting/Cashier
+                                                  - /Retail/Retail Cashier
+                                              class: standard
+                                              contract:
+                                                  - temporary
+                                                  - part time
+                                              deduplication: acbd18db4cc2f85cedef654fccc4a4d8
+                                              description: Are you passionate about IoT? Come work for us!
+                                              employer: AppSpec IT Solutions
+                                              flags:
+                                                  - premium
+                                                  - featured
+                                                  - quick_apply
+                                              id: 2ec2be58ae4874fa5e4c31175d05d4c6c8dba6a4a9612c52616315bae3cf0627
+                                              location: /locations/geonames/4781708
+                                              logo: 27c88cc26072851afbc07a5e372acb83511f373b3e29a19e254ffb7558954199
+                                              partner:
+                                                  name: Job2Evolve
+                                                  id: 336788
+                                              posted: 2022-01-01T10:30:30Z
+                                              account:
+                                                  id: 123
+                                                  name: Global Recruiters LTD
+                                                  type: Recruitment Agency
+                                              apply_type: external
+                                              salary:
+                                                  currency: USD
+                                                  min: 20.30
+                                                  max: 26.78
+                                                  annual_min: 39057
+                                                  annual_max: 55428
+                                                  period: hour
+                                              title: Web Developer
+                                              value: 0.2
+
+                                Count jobs in different states facet=/location/regions:
+                                    value:
+                                        results:
+                                            - applications: 203
+                                              categories:
+                                                  - /Accounting/Cashier
+                                                  - /Retail/Retail Cashier
+                                        meta:
+                                            total: 1
+                                            facets:
+                                                locations:
+                                                    Connecticut: 10
+                                                    Delaware: 20
+                                                    Hawaii: 15
+                                Count jobs in posted companies facet=/companies:
+                                    value:
+                                        results:
+                                            - applications: 203
+                                              categories:
+                                                  - /Accounting/Cashier
+                                                  - /Retail/Retail Cashier
+                                        meta:
+                                            total: 1
+                                            facets:
+                                                companies:
+                                                    Apple Inc: 10
+                                                    Google Inc: 10
+                                Count jobs in posted companies facet=/titles:
+                                    value:
+                                        results:
+                                            - applications: 203
+                                              categories:
+                                                  - /Accounting/Cashier
+                                                  - /Retail/Retail Cashier
+                                        meta:
+                                            total: 1
+                                            facets:
+                                                titles:
+                                                    Data Engineer: 12
+                                                    Full Stack Developer: 7
+                                Count jobs in locations facet=/locations:
+                                    value:
+                                        results:
+                                            - applications: 203
+                                              categories:
+                                                  - /IT/Specialist
+                                                  - /IT/Networking
+                                        meta:
+                                            total: 1
+                                            facets:
+                                                locations:
+                                                    Houston, Texas:
+                                                        seo: jobs-in-houston-tx
+                                                        count: 5
+                                                    Chicago, Illinois:
+                                                        seo: jobs-in-chicago-il
+                                                        count: 3
+                                Count jobs in towns and categories facet=/categories,/locations/towns:
+                                    value:
+                                        results:
+                                            - applications: 203
+                                              categories:
+                                                  - /IT/Specialist
+                                                  - /IT/Networking
+                                        meta:
+                                            total: 1
+                                            facets:
+                                                categories:
+                                                    /IT/Specialist: 2
+                                                    /IT/Networking: 1
+                                                locations:
+                                                    Redwood City, California: 1
+                                                    Santa Clara, California: 1
+
+                                Group jobs by location group=locations:
+                                    value:
+                                        results:
+                                            - applications: 203
+                                              category:
+                                                  - /Accounting/Cashier
+                                                  - /Retail/Retail Cashier
+                                              class: standard
+                                              contract:
+                                                  - temporary
+                                                  - part time
+                                              deduplication: acbd18db4cc2f85cedef654fccc4a4d8
+                                              description: Are you passionate about IoT? Come work for us!
+                                              employer: AppSpec IT Solutions
+                                              flags:
+                                                  - premium
+                                                  - featured
+                                                  - quick_apply
+                                              group:
+                                                  id: 980c24f04aac521b0988a746123302c3
+                                                  count: 5
+                                              id: 2ec2be58ae4874fa5e4c31175d05d4c6c8dba6a4a9612c52616315bae3cf0627
+                                              location: /locations/geonames/4781708
+                                              logo: 27c88cc26072851afbc07a5e372acb83511f373b3e29a19e254ffb7558954199
+                                              partner:
+                                                  name: Job2Evolve
+                                                  id: 336788
+                                              posted: 2022-01-01T10:30:30Z
+                                              account:
+                                                  id: 123
+                                                  name: Global Recruiters LTD
+                                                  type: Recruitment Agency
+                                              apply_type: external
+                                              salary:
+                                                  currency: USD
+                                                  min: 20.30
+                                                  max: 26.78
+                                                  annual_min: 39057
+                                                  annual_max: 55428
+                                                  period: hour
+                                              title: Web Developer
+                                              value: 0.2
+                                        meta:
+                                            total: 1
+
+                406:
+                    description: Not Acceptable
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Errors'
+                            examples:
+                                Invalid argument:
+                                    value:
+                                        message: >
+                                            Requested API version is invalid. Possible values: `v1`, `v2`
+                                        code: argument:invalid
+
+                4XX:
+                    description: Bad Request
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Errors'
+                            examples:
+                                Invalid argument:
+                                    value:
+                                        message: >
+                                            The "salary" parameter included an unsupported currency
+                                            code: "WTF"
+                                        code: argument:invalid
+                                Argument conflict:
+                                    value:
+                                        message: >
+                                            The "order" parameter cannot be set when using the
+                                            "cursor" parameter
+                                        code: argument:conflict
+
+                5XX:
+                    description: Server Error
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Errors'
+                            example:
+                                - code: server:exception
+                                  message: >
+                                      An unexpected error has occurred: Unable to reticulate splines
+
+        servers:
+            - url: '{protocol}://{subdomain}.{domain}'
+              description: The API server for this path.
+              variables:
+                  subdomain:
+                      default: job-search
+                      description: This value is assigned by the service provider.
+                      enum:
+                          - job-search
+                          - staging-job-search
+                  domain:
+                      default: cv-library.co.uk
+                      description: The server domain
+                      enum:
+                          - resume-library.com
+                          - cv-library.co.uk
+                  protocol:
+                      enum:
+                          - http
+                          - https
+                      default: https
+
+    /jobs/{label}:
+        get:
+            <<: *search
+            summary: Run a labelled job search
+            parameters:
+                # Path parameter (label)
+                - $ref: '#/components/parameters/label'
+                # Search criteria
+                - $ref: '#/components/parameters/account'
+                - $ref: '#/components/parameters/account_type'
+                - $ref: '#/components/parameters/applicant'
+                - $ref: '#/components/parameters/candidate'
+                - $ref: '#/components/parameters/category'
+                - $ref: '#/components/parameters/class'
+                - $ref: '#/components/parameters/contract'
+                - $ref: '#/components/parameters/employer'
+                - $ref: '#/components/parameters/facet'
+                - $ref: '#/components/parameters/group'
+                - $ref: '#/components/parameters/id'
+                - $ref: '#/components/parameters/keyword'
+                - $ref: '#/components/parameters/location'
+                - $ref: '#/components/parameters/partner'
+                - $ref: '#/components/parameters/posted'
+                - $ref: '#/components/parameters/salary'
+                - $ref: '#/components/parameters/title'
+                # Boolean flags
+                - $ref: '#/components/parameters/highlight'
+                - $ref: '#/components/parameters/spellcheck'
+                # Pagination
+                - $ref: '#/components/parameters/cursor'
+                - $ref: '#/components/parameters/limit'
+                - $ref: '#/components/parameters/offset'
+                - $ref: '#/components/parameters/order'
+
+            responses: *responses
+
+    /seo/{seo}:
+        get: &seo
+            summary: Run a search from an SEO URL
+            description: |
+                This endpoint supports running a search from a string that is
+                human readable and aims to be "SEO-friendly". This string is a
+                combination of the following placeholders:
+
+                * Contract
+                * Remote
+                * Category
+                * Location
+
+                which are combined in the following pattern:
+
+                    [<contract>-][<remote>-][<category>-]jobs[-in-<location>]
+
+                Some valid examples are:
+
+                * sales-jobs-in-london
+                * remote-translation-jobs
+                * jobs-in-hampshire
+
+                These strings are not meant to represent all the parameters
+                available for a search. They are there simply to provide a
+                partial representation of a search that is more friendly for
+                both humans and machines.
+
+                This endpoint does accept _some_ additional query parameters,
+                but only those that control the behaviour of the search, not
+                those that specify search criteria.
+
+                In all other aspects, requests to this endpoint behave identically
+                to those of the regular search endpoints.
+            parameters:
+                - $ref: '#/components/parameters/seo'
+                # Boolean flags
+                - $ref: '#/components/parameters/highlight'
+                - $ref: '#/components/parameters/spellcheck'
+                # Pagination
+                - $ref: '#/components/parameters/cursor'
+                - $ref: '#/components/parameters/limit'
+                - $ref: '#/components/parameters/offset'
+                - $ref: '#/components/parameters/order'
+
+            responses: *responses
+
+    /seo/{label}/{seo}:
+        get:
+            <<: *seo
+            summary: Run a labelled search from an SEO URL
+            parameters:
+                - $ref: '#/components/parameters/label'
+                - $ref: '#/components/parameters/seo'
+                # Boolean flags
+                - $ref: '#/components/parameters/highlight'
+                - $ref: '#/components/parameters/spellcheck'
+                # Pagination
+                - $ref: '#/components/parameters/cursor'
+                - $ref: '#/components/parameters/limit'
+                - $ref: '#/components/parameters/offset'
+                - $ref: '#/components/parameters/order'
+
+            responses: *responses
+
+    /about:
+        get:
+            summary: Backend information
+            responses:
+                200:
+                    description: |
+                        Information about the backend, mostly useful for debugging and
+                        reporting.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    engine:
+                                        type: object
+                                        description: |
+                                            Information about the search engine used by the backend
+                                        properties:
+                                            name:
+                                                type: string
+                                                example: Solr
+                                            version:
+                                                type: string
+                                                example: 7.7.2
+
+    /help:
+        get:
+            summary: Documentation
+            responses:
+                200:
+                    description: |
+                        Render the API documentation. The format the documentation renders
+                        in will depend on the content of MIME type set in the `Accept`
+                        header, with possible values being `text/html` and
+                        `application/yaml`. Other MIME types _might_ be served on a best
+                        effort basis, but are not guaranteed.
+                    content:
+                        text/html:
+                            example: <html>...</html>
+                        application/yaml:
+                            example: |
+                                ---
+                                foo: bar
+                406:
+                    description: |
+                        The requested format is not supported
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Errors'
+                            examples:
+                                Missing format:
+                                    value:
+                                        - code: argument:invalid
+                                          message: >
+                                              Requested format is not available. Possible values:
+                                              `text/html`, `application/yaml`
+
+    /health:
+        get:
+            summary: Service status
+            description: |
+                When the service is up and all the components it needs to successfully
+                handle request are operational, this endpoint will issue a
+                204 No Content response.
+
+                Any other response (exemplified here with 503 Service Unavailable)
+                means that the service is not yet ready to properly handle incoming
+                requests.
+            responses:
+                204:
+                    description: |
+                        Search service is ready to process incoming requests.
+                502:
+                    description: |
+                        Search service is not ready to process incoming requests.
+
+components:
+    examples:
+        date-range-start:
+            summary: After the end of the year 2019
+            value: 2020-01-01T00:00:00Z~
+
+        date-range-end:
+            summary: Before the start of the year 2020
+            value: ~2020-01-01T00:00:00Z
+
+        date-range-full:
+            summary: During the year 2020
+            value: 2020-01-01T00:00:00Z~2021-01-01T00:00:00
+
+    parameters:
+        account:
+            in: query
+            name: account
+            description: |
+                A comma-separated list of account IDs to match.
+
+                An account is entity we have a commercial relationship with. It will
+                sometimes be called a "client" or a "customer" by other parts of the
+                business. For example, a recruitment agency that has an account on the
+                CVL or RL websites, e.g. Amazon.
+
+                Matching jobs will have been posted by at least one of the IDs
+                specified in this parameter.
+            schema:
+                type: string
+                pattern: ^(?:[0-9],?)+$
+            examples:
+                A single `account` search:
+                    summary: A specific account ID search
+                    value: 123
+                A multi `account` search:
+                    summary: Multiple account IDs search
+                    value: 123,456,789
+
+        account_type:
+            in: query
+            name: account_type
+            description: |
+                A string representing the account type to match. See the `account`
+                parameter for a definition of "account".
+            schema:
+                type: string
+            example: Recruitment Agency
+
+        applicant:
+            in: query
+            name: applicant
+            description: |
+                If set to the ID of a candidate, jobs that have already been applied
+                to by the specified candidate will be marked with the `applied` flag.
+
+                This parameter is incompatible with `candidate` and using both in the
+                same query is an error.
+
+                This parameter must contain exactly one ID. Multiple values or
+                comma-separated entries are not supported and will result in an error.
+            schema:
+                type: string
+
+        candidate:
+            in: query
+            name: candidate
+            description: |
+                If set to the ID of a candidate, jobs that have already been applied
+                to by the specified candidate are excluded from the results.
+
+                This parameter is incompatible with `applicant` and using both in the
+                same query is an error.
+            schema:
+                type: string
+
+        category:
+            in: query
+            name: category
+            description: |
+                A category or category path, as relative / absolute category.
+
+                Restrict search to a given category path. Jobs with categories
+                matching any element in the path are included in the results.
+            schema:
+                type: string
+            examples:
+                A full path:
+                    summary: A specific role in retail category
+                    value: retail/retail_cashier
+                A broad category:
+                    summary: A retail worker regardless of the role
+                    value: retail
+
+        class:
+            in: query
+            name: class
+            description: |
+                One or more values to use to restrict the class of matching jobs.
+                Possible values are "standard", "organic", or "backfill".
+
+                If not specified, jobs of all classes will be returned.
+            schema:
+                type: string
+            examples:
+                Searching standard jobs:
+                    value: standard
+                Ignore backfill jobs:
+                    value: '!backfill'
+
+        contract:
+            in: query
+            name: contract
+            description: |
+                A comma-separated list of job contract types to match. Matching jobs will have
+                at least one of the contract type specified.
+            schema:
+                $ref: '#/components/schemas/JobContracts'
+            examples:
+                permanent:
+                    summary: Only permanent jobs
+                    value: permanent
+                flexible:
+                    summary: Part-time or contractor jobs
+                    value: part time,contract
+
+        cursor:
+            in: query
+            name: cursor
+            description: |
+                An opaque identifier for the current position in a large list of
+                results. Set to `*` to enable the feature, and then to whatever was
+                returned in the `cursor` key in the response.
+
+                Note that it is an error to specify a cursor and a sorting order
+                (with the `order` parameter) since using a cursor implies an
+                ascending sort on job ID (`+id`).
+
+                See [§ Pagination] for details on how to use this feature.
+
+                [§ Pagination]: #pagination
+            schema:
+                type: string
+                format: byte
+
+        employer:
+            in: query
+            name: employer
+            description: |
+                A comma-separated list of job employer names to match.
+                Matching job vacancies will belong to at least one of the names specified in `employer`.
+            schema:
+                type: string
+            examples:
+                A single employer search:
+                    summary: A specific employer search
+                    value: AppSpec IT Solutions
+                A multi employer search:
+                    summary: A multiple employer search
+                    value: AppSpec IT Solutions,4Cleaner - Cleaning Solutions,IKEyA
+
+        facet:
+            in: query
+            name: facet
+            description: |
+                Using facet to get count of the search result but it cannot be used
+                to filter out the result.
+
+                There are the 3 types of facet are supported.
+
+                1. locations
+                2. categories
+                3. companies (company_name)
+
+                For locations there are only 2 types of facet supported.
+
+                a. regions (state)
+                b. towns   (city or town)
+
+                For multiple facets in the result. They needed to be separated
+                by comma. ie. /locations,/categories,/companies etc...
+
+                For "categories per location" or "categories per companies" or
+                any sort of combination counts are not supported here.
+                Each facet counting are independently.
+
+            schema:
+                type: string
+            examples:
+                Count jobs in all locations:
+                    value: /locations
+                Count jobs in states:
+                    value: /locations/regions
+                Count jobs in towns:
+                    value: /locations/towns
+                Count jobs in different categories:
+                    value: /categories
+                Count jobs are posted by different companies:
+                    value: /companies
+                Count job titles:
+                    value: /titles
+
+        group:
+            in: query
+            name: group
+            description: |
+                This parameter is used for grouping results by different criteria,
+                and for retrieving details about those groups.
+
+                When set to a valid grouping criterion, jobs that are similar when
+                ignoring that attribute will be grouped together, and only a single
+                representative job from that group will be returned in the result
+                list. Information about the group (including the group ID) will be
+                stored in the `group` field of any such job in the results.
+
+                Detailed information for the elements in that group can be obtained
+                using this same parameter.
+
+                When set to a group ID, it will restrict the results to the jobs in
+                that group. All other parameters will continue to operate as normal,
+                meaning they can be used to further filter the jobs in a group.
+
+                Currently, the only valid grouping criterion is `locations`.
+            schema:
+                type: string
+            examples:
+                Group jobs by location:
+                    value: locations
+                Retrieve the jobs belonging to a group:
+                    summary: |
+                        A possible group ID. Note that the exact format of the ID is
+                        not specified. Only values that are returned from a previous
+                        call using a grouping criterion are supported.
+                    value: 34fe82cda2c53f13f8d90cfd7a3469e3
+
+        highlight:
+            in: query
+            name: highlight
+            description: |
+                If set to a true value, matching terms will be highlighted in the
+                job's title and description. Highlighted strings will be surrounded in
+                `<em>` HTML tags.
+            schema:
+                type: boolean
+
+        id:
+            in: query
+            name: id
+            description: |
+                A comma-separated list of job IDs to match or to exclude.
+                The prefix `!` character defines the whole list of job IDs as exclusions.
+
+                **Note:** The IDs may be either new-style string identifiers or legacy numeric ones.
+                Both formats are supported independently or together within the same query.
+            schema:
+                type: string
+            examples:
+                A list of job ids to match:
+                    value: '12345,12222'
+                A list of excluded job ids:
+                    value: '!12345,12222'
+
+        keyword:
+            in: query
+            name: keyword
+            description: |
+                A comma-separated list of keywords to search for. Each keyword will be
+                matched against a job's title and description (see the `title` field
+                for an alternative that only searches job titles). A matching job will
+                contain any of the specified keywords in any of those fields.
+
+                By default, keywords with spaces will be matched partially, so that
+                searching for `C++ Developer` will match jobs that have the `C++`,
+                `Developer`, and `C++ Developer` strings.
+
+                Proximity searches can be used to control the distance between the
+                search terms. To perform a proximity search, append a tilde (`~`) and
+                an integer to a search term. The integer specifies the maximum number
+                of "term movements" allowed to bring the terms closer together in the
+                document. Term movements represent the positions between the search terms,
+                indicating how far apart they can be. For example, a search for
+                `PHP Developer~2` will match jobs containing the words PHP and Developer
+                with no more than two positions between them. Adding quotes around the search
+                string is optional; both `PHP Developer~2` and `"PHP Developer"~2` search
+                for the same proximity with 2 term movements allowed. See the Solr
+                documentation related to proximity searches for more details.
+
+                To perform an exact phrase search, surround the phrase with double quotes,
+                which is equivalent to using the proximity search with a term movement value
+                of 0. For example, searching for `"C++ Developer"` or `C++ Developer~0` will only
+                match jobs that contain the exact phrase C++ Developer, including the spaces.
+
+                The matching is case-insensitive, so searching for `python` will match jobs
+                with `Python`, `PYTHON`, `python`, etc. This applies to both partial matches
+                and exact phrase matches.
+
+                [proximity searches]: https://solr.apache.org/guide/solr/latest/query-guide/standard-query-parser.html#proximity-searches
+            schema:
+                type: string
+                minLength: 1
+                pattern: '^((("[^"]+")|[^~,"]+)(~\d+)?,?)+$'
+            examples:
+                A single `keyword` search:
+                    value: PHP Developer
+                A single `keyword` search to match exactly:
+                    value: 'PHP Developer'
+                A single `keyword` search with distance between the terms to match exactly:
+                    value: PHP Developer~0
+                A single `keyword` search with distance between the terms:
+                    value: PHP Developer~2
+                A multi `keyword` search:
+                    value: PHP Developer,Perl Developer~2,"Sales Assistant"
+
+        label:
+            in: path
+            name: label
+            description: |
+                A label identifying the feature that is running this search. This
+                label can be left unset (in which case you should use the version
+                of this endpoint [without a label]).
+
+                The inputs and outputs of the search endpoint do not depend on the
+                label used. However, some labels might lead to slightly different
+                internal behaviours on the backend.
+
+                See the [§ Labelled Searches] section for details on labels with
+                specific meanings.
+
+                [without a label]: #/paths/~1jobs/get
+                [§ Labelled Searches]: #labelled-searches
+            required: true
+            schema:
+                type: string
+                minLength: 1
+
+        limit:
+            in: query
+            name: limit
+            description: |
+                Maximum number of records to return in the response. This can be used
+                together with the `offset` or `cursor` parameters. See [§ Pagination]
+                for more details.
+
+                If set to `0`, no results will be returned, but the response metadata,
+                including eg. the total number of jobs that _would_ have matched,
+                _will_ be returned.
+
+                [§ Pagination]: #pagination
+            schema:
+                type: integer
+                minimum: 0
+                maximum: 1000
+
+        location:
+            in: query
+            name: location
+            description: |
+                A location query. The query has three parts: an identifier, an
+                optional search radius and a distance unit. The identifier and the 
+                radius are are separated with a tilde (`~`), the unit is at the end
+                of the radius.
+
+                The **identifier** can be a latitude:longitude pair, a location ID,
+                or one of a set of special keywords (see below).
+
+                A latitude:longitude pair represents a geographical point as a pair
+                of decimal values specifying its latitude and longitude respectively.
+                The values for the latitude are in the ∓90 range, while those for the
+                longitude are in the ∓180 range. The numbers in the pair will have a
+                precision of up to 5 digits after the decimal point, with any
+                additional digits being ignored. North latitude values and east
+                longitude values are positive.
+
+                The point will be used to set the centre of the search, such that
+                jobs that have a coordinate set to a point near to the one
+                provided will be scored higher.
+
+                A location ID identifies a location by name, and can be used to target
+                a broad region, county, city, or others like it.
+
+                Additionally, the identifier can be one of a set of special values,
+                which will be interpreted as follows:
+
+                `remote`
+                : Jobs that allow remote working
+
+                If present, the **radius** will extend the search so that jobs whose
+                locations are within the specified unit of the given
+                location will match. The value in the radius is unsigned.
+
+                If present, the **unit** specifies the unit of distance used in the
+                radius. Possible values are `km` (kilometres) and `mi` (miles).
+                If not specified, the unit will default to `km`.
+
+                (Note that the validation provided in this document is not meant to be
+                exhaustive. For example, it does not check that the decimal
+                coordinates are within the valid ranges, or that a location ID is a
+                valid ID, only that they look like one).
+            schema:
+                type: string
+                pattern: |
+                    ([-+]?[0-9]{1,2}(\.[0-9]{1,5}):[-+]?[0-9]{1,3}(\.[0-9]{1,5})|(\/[a-zA-Z_0-9-]+)+)(~[0-9]+(\.[0-9]+)?)?
+            examples:
+                LatLon and radius:
+                    summary: 20km from the centre of Rugby, UK by coordinate
+                    value: 52.37092:-1.26417~20
+                LatLon and radius in miles:
+                    summary: 20mi from the centre of Rugby, UK by coordinate
+                    value: 52.37092:-1.26417~20mi
+                LatLon and radius in kilometres:
+                    summary: 20km from the centre of Rugby, UK by coordinate
+                    value: 52.37092:-1.26417~20km
+                ID only:
+                    summary: Results within the United Kingdom https://www.geonames.org/2635167/united-kingdom-of-great-britain-and-northern-ireland.html
+                    value: '2635167'
+
+        offset:
+            in: query
+            name: offset
+            description: |
+                The number of records to skip when returning results, to be used for
+                paginating results. [§ Pagination] for more details.
+
+                [§ Pagination]: #pagination
+            schema:
+                type: integer
+                minimum: 0
+
+        order:
+            in: query
+            name: order
+            description: |
+                Specify the order the results will be returned in.
+
+                By default, results will be sorted in descending order of match relevance,
+                with better matches at the top.
+
+                A different sorting order can be specified by providing the name of
+                the key to sort by preceded by a minus (`-`) for descending order or a
+                plus (`+`) for ascending order. If none is given, ascending order will
+                be implied.
+
+                This field can be set to a comma-separated list of sort
+                specifications, with them being applied in the order they were
+                provided.
+
+                Entries that sort on the same position will be sorted by relevance.
+                If they have the same relevance, they will be returned in no specific order.
+            schema:
+                type: string
+                pattern: ^(?:[-+]?(?:id|relevance|posted|salary|distance)(?:,(?!$)|$))+$
+                default: -relevance
+            examples:
+                alphabetic:
+                    summary: Reverse alphabetical order by job title
+                    value: -title
+                chronological ascending:
+                    summary: By posted date
+                    value: posted
+
+        partner:
+            in: query
+            name: partner
+            description: |
+                A comma separated list of partner names to match. Matching jobs will
+                have come via at least one of the specified partners.
+            schema:
+                type: string
+            examples:
+                A single `partner` search:
+                    summary: A specific partner name search
+                    value: Resume Library
+                A multi `partner` search:
+                    summary: A multiple partner name search
+                    value: Resume Library,ICIMS New,Appcast
+
+        posted:
+            in: query
+            name: posted
+            description: |
+                Restricts the search so that matching jobs will have their posting
+                date set to a time within the specified range.
+
+                For a description of how the range is specified, see [§ Date Ranges].
+
+                [§ Date Ranges]: #date-ranges
+            schema:
+                type: string
+                pattern: ([0-9]{4}(-[0-9]{2}){2}T[0-9]{2}(:[0-9]{2}){2}Z)?~([0-9]{4}(-[0-9]{2}){2}T[0-9]{2}(:[0-9]{2}){2}Z)?
+            examples:
+                date-range-start:
+                    $ref: '#/components/examples/date-range-start'
+                date-range-end:
+                    $ref: '#/components/examples/date-range-end'
+                date-range-full:
+                    $ref: '#/components/examples/date-range-full'
+
+        salary:
+            in: query
+            name: salary
+            description: |
+                A salary query. The query has three parts: a currency unit, a salary
+                range, and a salary period.
+
+                The **currency** is an [ISO-4217] three-letter alphabetical currency
+                code. This must always be specified.
+
+                The **salary range** comes immediately after the currency (there is no
+                separator character) and follows the general rule for range queries
+                specified at the top of this document, with a tilde (`~`) separating
+                a minimum and a maximum value, either one of which can be left out. As
+                in other places, the lower bound is inclusive, while the upper bound
+                is exclusive.
+
+                Values in the salary range can have up to 3 digits after the decimal
+                point, with any additional numbers being ignored.
+
+                If specified, the **period** is one of `annum`, `month`, `week`, `day`,
+                or `hour`, and is separated from the salary range with the a forward
+                slash (`/`). If not set, this will default to `annum`.
+
+                (Note that the validation provided in this document is not meant to be
+                exhaustive. For example, it does not check which country codes are
+                valid [ISO-4217] codes, only that they look like one).
+
+                [ISO-4217]: https://www.iso.org/iso-4217-currency-codes.html
+            schema:
+                type: string
+                pattern: |
+                    ([A-Z]{3})(([0-9]+(?:\.[0-9]{1,3})?)?~([0-9]+(?:\.[0-9]{1,3})?)?)(\/(annum|month|week|day|hour))?
+            examples:
+                Only minimum and period:
+                    summary: A salary greater than or equal to £2,000 per month
+                    value: GBP2000~/month
+                Only maximum value:
+                    summary: A salary lower than US$70,000 per year
+                    value: USD~70000
+                Full range and period:
+                    summary: |
+                        A salary greater than or equal to €30 and lower than €40 per
+                        day
+                    value: EUR30~40/day
+
+        seo:
+            in: path
+            name: seo
+            description: |
+                An SEO-friendly string encoding some search parameters.
+            examples:
+                Temporary jobs:
+                    value: temporary-jobs
+                Remote jobs:
+                    value: remote-jobs
+                Sewing jobs:
+                    value: sewing-jobs
+                Temporary sewing jobs:
+                    value: temporary-sewing-jobs
+                Remote sewing jobs:
+                    value: remote-sewing-jobs
+                Temporary remote jobs:
+                    value: temporary-remote-jobs
+                Jobs in Hampshire:
+                    value: jobs-in-hampshire
+                Sales jobs in london:
+                    value: sales-jobs-in-london
+                Permanent remote IT jobs:
+                    value: permanent-remote-it-jobs
+                Marketing jobs in Norwich:
+                    value: marketing-jobs-in-norwich
+
+        spellcheck:
+            in: query
+            name: spellcheck
+            description: |
+                Enable spellcheck suggestions for the `keyword` parameter.
+                Use spellchecking to perform a per word correction to get suggestions
+                for the searched keyword and improve search results. This feature works
+                with a single keyword (can be multiple words) without the usage of
+                logical operators and lists for the `keyword` parameter as it could lead
+                to unexpected results. Enabling this option makes the `spellcheck`
+                property available in the response. Check the `spellcheck` response
+                field for more details.
+            example:
+                spellcheck: true
+            schema:
+                type: boolean
+                default: false
+
+        title:
+            in: query
+            name: title
+            description: |
+                A comma-separated list of keywords to search for. Each keyword will be
+                matched against a job's title only (see the `keyword` field for an
+                alternative that only searches job titles). A matching job will
+                contain any of the specified keywords in that field.
+
+                By default, keywords with spaces will be matched partially, so that
+                searching for `C++ Developer` will match jobs that have the `C++`,
+                `Developer`, and `C++ Developer` strings.
+
+                Unless otherwise specified, the distance between the terms is not
+                bounded: as long as all the words appear somewhere in the relevant
+                fields in the order they were provided, the job will match. A limit
+                for this distance can be specified after each term with a tilde
+                (`~`) followed by an integer representing the maximum number of "term
+                movements" that are allowed to bring the terms
+
+                This feature is equivalent to the [proximity searches] feature in
+                Solr. See the Solr documentation for more details.
+
+                To match keywords exactly instead, they
+                should be surrounded in double quotes (`"`). Note that you will
+                probably have to escape these as `%22`. This can also be used to
+                search for terms that includes a literal tilde.
+
+                [proximity searches]: https://solr.apache.org/guide/solr/latest/query-guide/standard-query-parser.html#proximity-searches
+            schema:
+                type: string
+                minLength: 1
+            example: PHP Developer,Perl Developer,Sales Assistant
+
+    schemas:
+        CurrencyCode:
+            type: string
+            description: |
+                An [ISO-4217](https://www.iso.org/iso-4217-currency-codes.html)
+                three-letter alphabetical currency code.
+            maxLength: 3
+            minLength: 3
+
+        Deduplication:
+            type: string
+            description: |
+                A hash (represented as a 32 character hexadecimal string) that can
+                be used to deduplicate this job. When deduplicating, multiple jobs
+                with the same deduplication value are considered to correspond to a
+                single job.
+
+                N.B. The input to the hash function is based on unsanitized job
+                field values, but the values returned by this API may already be
+                sanitized, so the original values used to create the hash are
+                unavailable. The hash is therefore generated at ingestion time.
+
+                Most of the time we will deduplicate jobs internally by using the
+                job fingerprint, sent in the `id` field of the job. The
+                deduplication specified in this field is mostly of use when
+                generating feeds for our downstream partners.
+            example: acbd18db4cc2f85cedef654fccc4a4d8
+            minLength: 32
+            maxLength: 32
+            pattern: ^[0-9a-fA-F]{32}$
+
+        Error:
+            type: object
+            properties:
+                message:
+                    type: string
+                    description: |
+                        A human readable string describing the nature of the error,
+                        with a detailed report which might help identify its origin.
+                code:
+                    type: string
+                    description: |
+                        A stable machine readable code to identify the category of the
+                        error.
+                    enum:
+                        - argument:conflict
+                        - argument:invalid
+                        - argument:missing
+                        - server:exception
+            example:
+                message: Salary max range should not be lower than salary min range.
+                code: argument:invalid
+
+        Errors:
+            type: array
+            items:
+                $ref: '#/components/schemas/Error'
+
+        Facet:
+            type: object
+            additionalProperties: false
+            minProperties: 1
+            patternProperties:
+                '\w+':
+                    $ref: '#/components/schemas/FacetItem'
+
+        FacetItem:
+            type: object
+            description: |
+                Describes a single SEO link item, with a display name and a count of
+                jobs that match.
+            properties:
+                seo:
+                    type: string
+                    description: The SEO search string for this facet.
+                count:
+                    type: integer
+                    minimum: 0
+                    description: The number of jobs that appear in this facet.
+            required:
+                - seo
+                - count
+
+        Job:
+            type: object
+            description: |
+                A representation of a job posting, matching the search criteria that
+                were used when executing the query.
+
+                TODO: This job response is missing expiration date, but maybe that's
+                not a concept we care to return?
+            properties:
+                account:
+                    type: object
+                    description: |
+                        Job account details. This will not necessarily be the one who holds
+                        the job vacancy, since some jobs will be posted by accounts (e.g.
+                        recruitment agencies) on behalf of other employers.
+
+                        An account is entity we have a commercial relationship with. It will
+                        sometimes be called a "client" or a "customer" by other parts of the
+                        business. For example, a recruitment agency that has an account on the
+                        CVL or RL websites, e.g. Amazon.
+
+                        Rules:
+                        - The account ID is an optional value in the output and can be missing, i.e.
+                          `"account": { "name": "foobar", "type": "Recruitment Agency" }`
+                        - If an account name is absent. The entire `account` field will not be included in the data of that job.
+                    properties:
+                        id:
+                            type: integer
+                            minimum: 1
+                        name:
+                            type: string
+                        type:
+                            type: string
+                    required:
+                        - name
+                        - type
+                applications:
+                    type: integer
+                    description: |
+                        The approximate number of applications submitted for this job.
+                        This number is populated off-band and includes internal and
+                        external applications, some of which we cannot guarantee have
+                        completed successfully.
+
+                        TODO: We return this to both CVL and RL, but it's not clear how
+                        this is kept up to date, and the housekeeping needed to do that
+                        will only get more difficult as we integrate with partners that
+                        have more complex application journeys (eg. Cornerstone,
+                        TeamTailor, etc).
+                apply_type:
+                    description: |
+                        Refers to the job apply type/method/channel which candidates must
+                        apply through.
+                    type: string
+                    examples:
+                        - external
+                        - email
+                        - api
+                category:
+                    description: Refers to the categories the job relates to.
+                    type: array
+                    items:
+                        type: string
+                        example:
+                            - /Accounting/Cashier
+                            - /Retail/Retail Cashier
+                class:
+                    $ref: '#/components/schemas/JobClass'
+                contract:
+                    minItems: 1
+                    type: array
+                    description: A list of all job contract types applicable to a given job.
+                    items:
+                        $ref: '#/components/schemas/JobContracts'
+                deduplication:
+                    $ref: '#/components/schemas/Deduplication'
+                description:
+                    type: string
+                    description: |
+                        Job description as provided by the job source.
+
+                        The format is of type HTML and it is filtered on ingest. For
+                        details on this filtering, consult the documentation on job
+                        ingestion.
+
+                        TODO: add ingest documentation
+                employer:
+                    type: string
+                    description: The name of the employer which holds the job vacancy.
+                flags:
+                    description: A list of active settings relevant to the job.
+                    type: array
+                    items:
+                        type: string
+                        example:
+                            - featured
+                            - premium
+                group:
+                    type: object
+                    description: |
+                        When using the `group` parameter to group similar jobs together,
+                        this field will hold information identifying the group this job
+                        was chosen to represent. This field will only be present when
+                        there is a group to represent, meaning that it will not be
+                        present if this job is the only member of its group.
+
+                        When using the `group` parameter to retrieve the elements of a
+                        group, this field will not be present.
+                    properties:
+                        id:
+                            type: string
+                            description: |
+                                An opaque string identifying the group this job represents.
+                                This string can be passed as the value of the `group`
+                                parameter in a subsequent query to retrieve the list of jobs
+                                in that group.
+
+                                Group IDs are opaque strings that are used internally to
+                                identify the group. They are not guaranteed to remain as
+                                stable identifiers over long periods of time.
+                            example: 980c24f04aac521b0988a746123302c3
+                        count:
+                            type: integer
+                            minimum: 2
+                            description: |
+                                The total number of jobs in the group that this job
+                                represents. Since this data structure will not appear in
+                                groups with a single member, it will always be at least 2.
+                            example: 42
+                id:
+                    type: string
+                    description: |
+                        A unique string identifier for this job. It's possible that the
+                        identifier will contain only numbers, but this is not guaranteed,
+                        so it should always be treated as a string.
+                    minLength: 1
+                location:
+                    type: object
+                    description: |
+                        The location for the job.
+                    properties:
+                        id:
+                            type: string
+                            description: The geonames.org ID for the location or the location hash from the location service.
+                        name:
+                            type: string
+                            description: |
+                                Text representation of the location suitable for immediate display
+                                to the consumer.
+                logo:
+                    description: |
+                        The hash of the logo attached to this job, as a string. May be
+                        related to the job account that owns this job, or the employer the
+                        job vacancy is open for.
+
+                        The hash can be used to identify the logo in our image cache and
+                        fetch it as needed.
+
+                        This value may be empty if the job had no logo originally, or if
+                        initial processing of this logo encountered some error during
+                        indexing (in which case the logo is not usable).
+                    type: string
+                    minLength: 64
+                    maxLength: 64
+                partner:
+                    type: object
+                    description: |
+                        The partner which the job account that owns this job has been
+                        introduced by.
+                    properties:
+                        name:
+                            type: string
+                        id:
+                            type: string
+                posted:
+                    type: string
+                    format: date-time
+                    description: |
+                        A [ISO-8061] compliant date string representation of the
+                        date and time the job as been posted with us.
+
+                        [ISO-8061]: https://www.iso.org/iso-8601-date-and-time-format.html
+                salary:
+                    type: object
+                    description: |
+                        Refers to all the salary information related to the job vacancy.
+                    properties:
+                        currency:
+                            $ref: '#/components/schemas/CurrencyCode'
+                        min:
+                            type: number
+                            format: float
+                        max:
+                            type: number
+                            format: float
+                        annual_min:
+                            type: number
+                            format: float
+                        annual_max:
+                            type: number
+                            format: float
+                        period:
+                            $ref: '#/components/schemas/SalaryPeriod'
+                title:
+                    type: string
+                    description: The job title.
+                    minLength: 1
+                value:
+                    type: number
+                    format: float
+                    description: |
+                        This is an opaque unit that represents the commercial value of the
+                        job for CV Library Group. Its specific meaning will depend on the
+                        billing model for the job: some jobs will have a cost per
+                        application, some will be duration-based postings. In all cases,
+                        this field should be usable when making value comparisons across
+                        jobs or for use when reporting.
+            examples:
+                Response of a job:
+                    value:
+                        applications: 252
+                        category:
+                            - IT|Web Developer
+                            - IT
+                            - E-commerce|Developer
+                        contract:
+                            - permanent
+                        description: |
+                            Are you passionate about IoT? Come work for us!
+                        employer: AppSpec IT Solutions
+                        flags:
+                            - premium
+                            - featured
+                            - expires_soon
+                        id: 123456
+                        location: /locations/geonames/2649322
+                        logo: 27c88cc26072851afbc07a5e372acb83511f373b3e29a19e254ffb7558954199
+                        partner:
+                            name: Jobs2Evolve
+                            id: 199870
+                        posted: 2022-01-31T10:30:30Z
+                        account:
+                            id: 123
+                            name: Global Recruiters LTD
+                        apply_type: external
+                        salary:
+                            currency: USD
+                            min: 20.67
+                            max: 27.80
+                            annual_min: 68000
+                            annual_max: 75000
+                            period: hour
+                        title: Web Developer
+                        value: 0.2
+                Job without an account ID:
+                    value:
+                        applications: 252
+                        category:
+                            - IT|Web Developer
+                            - IT
+                            - E-commerce|Developer
+                        contract:
+                            - permanent
+                        description: |
+                            Are you passionate about IoT? Come work for us!
+                        employer: AppSpec IT Solutions
+                        flags:
+                            - premium
+                            - featured
+                            - expires_soon
+                        id: 123456
+                        location: /locations/geonames/2649322
+                        logo: 27c88cc26072851afbc07a5e372acb83511f373b3e29a19e254ffb7558954199
+                        partner:
+                            name: Jobs2Evolve
+                            id: 199870
+                        posted: 2022-01-31T10:30:30Z
+                        account:
+                            name: Global Recruiters LTD
+                            type: Recruitment Agency
+                        apply_type: email
+                        salary:
+                            currency: USD
+                            min: 20.67
+                            max: 27.80
+                            annual_min: 68000
+                            annual_max: 75000
+                            period: hour
+                        title: Web Developer
+                        value: 0.2
+                Organic Job without an account:
+                    value:
+                        applications: 252
+                        apply_type: email
+                        category:
+                            - IT|Web Developer
+                            - IT
+                            - E-commerce|Developer
+                        contract:
+                            - permanent
+                        description: |
+                            Are you passionate about IoT? Come work for us!
+                        employer: AppSpec IT Solutions
+                        flags:
+                            - premium
+                            - featured
+                            - expires_soon
+                        id: 123456
+                        location: /locations/geonames/2649322
+                        logo: 27c88cc26072851afbc07a5e372acb83511f373b3e29a19e254ffb7558954199
+                        partner:
+                            name: Jobs2Evolve
+                            id: 199870
+                        posted: 2022-01-31T10:30:30Z
+                        salary:
+                            currency: USD
+                            min: 20.67
+                            max: 27.80
+                            annual_min: 68000
+                            annual_max: 75000
+                            period: hour
+                        title: Web Developer
+                        value: 0.2
+            required:
+                - applications
+                - apply_type
+                - category
+                - class
+                - contract
+                - description
+                - employer
+                - flags
+                - id
+                - location
+                - logo
+                - posted
+                - salary
+                - title
+                - value
+
+        JobClass:
+            type: string
+            description: The class of the job.
+            enum:
+                - standard
+                - backfill
+                - organic
+
+        JobContracts:
+            type: string
+            description: The type of a job's contract.
+            enum:
+                - permanent
+                - temporary
+                - contract
+                - part time
+
+        Meta:
+            type: object
+            properties:
+                cursor:
+                    type: string
+                    description: |
+                        Pointer for next page. This key will only be present in the
+                        response if the request included a `cursor` parameter, which
+                        enables cursor navigation. See [§ Pagination] for more details
+                        on how to use this feature.
+
+                        [§ Pagination]: #pagination
+                    example: AoF/Pg==
+                facets:
+                    type: object
+                    minProperties: 1
+                    properties:
+                        locations:
+                            $ref: '#/components/schemas/Facet'
+                        towns:
+                            $ref: '#/components/schemas/Facet'
+                        regions:
+                            $ref: '#/components/schemas/Facet'
+                        categories:
+                            $ref: '#/components/schemas/Facet'
+                        companies:
+                            $ref: '#/components/schemas/Facet'
+                        titles:
+                            $ref: '#/components/schemas/Facet'
+                query:
+                    type: string
+                    description: |
+                        The path and query parameters of the canonical URL representing
+                        this search. Since this is the canonical URL for this search, it
+                        will not necessarily be the same, or even similar, to the URL
+                        that was used for this search.
+
+                        In order for this to be a canonical representation of this search,
+                        it will be normalised according to the following rules:
+                        * it will include all meaningful parameters, including any that
+                          where not specified and received default values
+                        * parameters will appear in alphabetical order
+                        * if a parameter has a value that is a comma separated list, the
+                          elements of this list will appear in alphabetical order
+                        * if a parameter was set multiple times, their order will be
+                          disambiguated by the alphabetical order of their normalised
+                          values
+
+                    examples:
+                        A canonical URL:
+                            description: |
+                                Assume a search like `/jobs/label?keyword=sales&keyword=show,biz`
+                            value: /jobs/label?keyword=biz,show&keyword=sales&limit=1000&offset=0&order=-relevance
+                seo:
+                    type: string
+                    description: |
+                        The path of an SEO URL that could be used to represent the query
+                        that generated these results. Since the SEO URL is incapable of
+                        encoding all parameters of a search, a request to this URL is not
+                        guaranteed to generate the same search. But it will result in a
+                        search that is as close as possible to it.
+                    example: /permanent-remote-sales-jobs-in-london
+                spellcheck:
+                    type: string
+                    description: |
+                        Corrected string for the `keyword` parameter that is guaranteed to
+                        get more search results if used instead of the currently requested
+                        value of the `keyword` parameter. Only present if enabled by the
+                        `spellcheck` parameter. Can be empty if no misspelled words are
+                        found or the if the suggestion would return less results.
+                    example: 'PHP developer'
+                total:
+                    type: number
+                    format: integer
+                    description: |
+                        Total number of the results that match the criteria.
+            required:
+                - total
+                - seo
+                - query
+
+        Response:
+            type: object
+            properties:
+                response:
+                    type: object
+                    properties:
+                        results:
+                            type: array
+                            items:
+                                $ref: '#/components/schemas/Job'
+                        meta:
+                            $ref: '#/components/schemas/Meta'
+                    required:
+                        - meta
+                        - results
+
+        SalaryPeriod:
+            description: |
+                The length of time over which a given job salary amount is paid.
+            type: string
+            default: annum
+            enum:
+                - hour
+                - day
+                - week
+                - month
+                - annum

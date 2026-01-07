@@ -1,0 +1,4 @@
+#input-email-helper {
+    /* @apply var(--textsize-body-xs); */
+    font-size: 12px;
+}

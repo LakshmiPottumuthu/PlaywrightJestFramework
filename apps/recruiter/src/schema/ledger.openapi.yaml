@@ -1,0 +1,494 @@
+openapi: 3.1.0
+info:
+    title: Ledger API
+    version: main
+    description: Service that manages Organisation records for the Recruiter platform
+
+externalDocs:
+    description: Architectural service specification
+    url: https://cv-library.atlassian.net/wiki/spaces/AS/pages/3990683691/Ledger+Service+Specification
+
+servers:
+    - url: https://ledger.eks-staging.resume-library.com
+      description: RL Staging
+
+tags:
+    - name: Infrastructure
+      description: Operational endpoints not providing direct functionality
+    - name: Ledger
+      description: Main ledger/transaction functionality
+
+paths:
+    '/ledgers':
+        post:
+            operationId: createLedger
+            summary: Create a new ledger
+            description: |
+                Create a new ledger for an account, for example an organisation
+            tags:
+                - Ledger
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CreateLedgerRequest'
+                        examples:
+                            create_new_ledger:
+                                summary: Create a new USD ledger
+                                value:
+                                    account_hash: account.EwcCbQHXdSFyskN8It6BsgVPJvr
+                                    currency: USD
+
+            responses:
+                '201':
+                    description: Created
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/LedgerResponseModel'
+                            examples:
+                                new_ledger:
+                                    summary: Newly created USD ledger with no transactions
+                                    value:
+                                        hash: ledger.BsgVPFHXdSskNCbQ68ItEwcyJvr
+                                        account_hash: account.EwcCbQHXdSFyskN8It6BsgVPJvr
+                                        currency: USD
+                                        balance:
+                                            currency: USD
+                                            amount: 0
+                                        available:
+                                            currency: USD
+                                            amount: 0
+
+    '/ledgers/{ledger_hash}':
+        get:
+            operationId: getLedger
+            summary: Get ledger information
+            description: |
+                Retrieve basic ledger information by its hash identifier
+            tags:
+                - Ledger
+            parameters:
+                - name: ledger_hash
+                  in: path
+                  required: true
+                  schema:
+                      $ref: '#/components/schemas/LedgerHash'
+            responses:
+                '200':
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/LedgerResponseModel'
+                            examples:
+                                ledger:
+                                    summary: GBP ledger with non-zero balance transactions
+                                    description: £100 total balance, £50 available
+                                    value:
+                                        hash: ledger.BsgVPFHXdSskNCbQ68ItEwcyJvr
+                                        account_hash: account.EwcCbQHXdSFyskN8It6BsgVPJvr
+                                        currency: GBP
+                                        balance:
+                                            currency: GBP
+                                            amount: 10000
+                                        available:
+                                            currency: GBP
+                                            amount: 5000
+    '/ledgers/{ledger_hash}/summary':
+        parameters:
+            - name: ledger_hash
+              in: path
+              required: true
+              schema:
+                  $ref: '#/components/schemas/LedgerHash'
+        get:
+            operationId: getLedgerSummary
+            summary: Get a summary of ledger activity
+            description: |
+                Provide a summary of the funds in the ledger, including reserved funds against campaigns,
+                available funds, and total debits. Intended to support Dashboard style views in the Recruiter
+                application.
+            tags:
+                - Ledger
+            security:
+                - BearerAuth: ['admin']
+            responses:
+                '200':
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/LedgerSummaryResponseModel'
+
+    '/ledgers/{ledger_hash}/summary/{campaign_hash}':
+        parameters:
+            - name: ledger_hash
+              in: path
+              required: true
+              schema:
+                  $ref: '#/components/schemas/LedgerHash'
+            - name: campaign_hash
+              in: path
+              required: true
+              schema:
+                  $ref: '#/components/schemas/TransactionTarget'
+        get:
+            operationId: getCampaignSummary
+            summary: Get a summary of funds reserved or spent for a campaign
+            description: |
+                In order to support the Job Ads service checks to be decide if a campaign can be activated,
+                this endpoint provides a summary of the funds available that have been reserved against a campaign.
+
+                This may later be expanded to cover other types of entities which funds can be reserved for,
+                and debited against.
+            tags:
+                - Ledger
+            security:
+                - BearerAuth: ['admin']
+            responses:
+                '200':
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ReservationSummaryResponseModel'
+
+    '/ledgers/{ledger_hash}/lineitems':
+        parameters:
+            - name: ledger_hash
+              in: path
+              required: true
+              schema:
+                  $ref: '#/components/schemas/LedgerHash'
+        post:
+            operationId: recordLedgerEntry
+            summary: Append an entry as a line item to the ledger
+            description: |
+                All ledger entries are treated as historical, immutable facts. A ledger entry or lineitem cannot be
+                changed via the API.
+
+                They are categorised into types, as described in [the service specification](https://cv-library.atlassian.net/wiki/spaces/AS/pages/3990683691/Ledger+Service+Specification).
+
+                For Recruiter Milestone 1, so far we require the following, and leave space for more as future requirements emerge:
+
+                - Credit, for funds being added to an account
+                - Reservations, to reserve those funds for a specific campaign
+                - Debit, for acquisition events using those reserved funds
+
+                Outside of MVP scope we also expect:
+                - Release, to release unused campaign funds back to the overall ledger
+            tags:
+                - Ledger
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/RecordEntryRequest'
+                        examples:
+                            record_stripe_credit:
+                                summary: Record credit from linked stripe transaction
+                                description: |
+                                    This will be called as a result of a stripe transaction webhook being received.
+                                value:
+                                    transaction:
+                                        type: credit
+                                        amount: 30000
+                                        source:
+                                            provider: stripe
+                                            reference: pi_103Q0w2eZvKYlo2C364X582Z
+                            reserve_funds_for_campaign:
+                                summary: Reserve funds for campaign
+                                description: |
+                                    This will be called from the recruiter-web application, and must authorise the user
+                                    to perform this action (currently via an endpoint on the organisations service)
+                                value:
+                                    transaction:
+                                        type: reservation
+                                        amount: 30000
+                                        target: campaign.33EbKXJQBoPNlLmyWSQtOl9yR2F
+            responses:
+                '201':
+                    description: Entry added
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/LineItemResponseModel'
+
+components:
+    schemas:
+        LedgerHash:
+            type: string
+            pattern: '^ledger.[a-zA-Z0-9]+$'
+            examples:
+                - 'ledger.BsgVPFHXdSskNCbQ68ItEwcyJvr'
+        LineItemHash:
+            type: string
+            pattern: '^lineitem.[a-zA-Z0-9]+$'
+            examples:
+                - 'lineitem.BsgVPFHXdSskNCbQ68ItEwcyJvr'
+        AccountHash:
+            description: |
+                A generalised account identifier that may apply to organisations, and other future types of accounts.
+            type: string
+            pattern: '^account.[a-zA-Z0-9]+$'
+            examples:
+                - 'account.EwcCbQHXdSFyskN8It6BsgVPJvr'
+        CampaignHash:
+            description: |
+                A reference to a campaign from the Job Ad Service
+            type: string
+            pattern: '^campaign.[a-zA-Z0-9]+$'
+            examples:
+                - 'campaign.EwcCbQHXdSFyskN8It6BsgVPJvr'
+        CurrencyCode:
+            description: ISO 4127 currency code
+            type: string
+            pattern: '^[A-Z]{3}$'
+        MoneyUnit:
+            description: The amount of money in a given currency, expressed as the smallest unit, e.g. pence, cents.
+            type: integer
+        Money:
+            type: object
+            required:
+                - currency
+                - amount
+            properties:
+                currency: { $ref: '#/components/schemas/CurrencyCode' }
+                amount: { $ref: '#/components/schemas/MoneyUnit' }
+            example:
+                currency: GBP
+                amount: 10000
+        Summary:
+            type: object
+            required:
+                - total_items
+                - budget_total
+                - budget_remaining
+            properties:
+                total_items:
+                    type: number
+                budget_total:
+                    $ref: '#/components/schemas/Money'
+                budget_remaining:
+                    $ref: '#/components/schemas/Money'
+                earliest:
+                    type: string
+                latest:
+                    type: string
+
+        Timestamp:
+            description: RFC-3339 timestamp
+            schema:
+                type: string
+                format: date-time
+            example: '2025-01-01T00:00:00Z'
+
+        LedgerResponseModel:
+            type: object
+            additionalProperties: false
+            required:
+                - hash
+                - account_hash
+                - currency
+                - balance
+                - available
+            properties:
+                hash:
+                    $ref: '#/components/schemas/LedgerHash'
+                account_hash:
+                    $ref: '#/components/schemas/AccountHash'
+                currency:
+                    $ref: '#/components/schemas/CurrencyCode'
+                balance:
+                    $ref: '#/components/schemas/Money'
+                available:
+                    $ref: '#/components/schemas/Money'
+
+        CreateLedgerRequest:
+            type: object
+            additionalProperties: false
+            required:
+                - account_hash
+                - currency
+            properties:
+                account_hash:
+                    $ref: '#/components/schemas/AccountHash'
+                currency:
+                    $ref: '#/components/schemas/CurrencyCode'
+
+        RecordEntryRequest:
+            type: object
+            additionalProperties: false
+            required:
+                - transaction
+            properties:
+                transaction:
+                    oneOf:
+                        - $ref: '#/components/schemas/CreditTransaction'
+                        - $ref: '#/components/schemas/DebitTransaction'
+                        - $ref: '#/components/schemas/ReservationTransaction'
+
+        CreditTransaction:
+            type: object
+            additionalProperties: false
+            required:
+                - type
+                - source
+                - amount
+            properties:
+                type:
+                    const: credit
+                source:
+                    $ref: '#/components/schemas/CreditSource'
+                amount:
+                    $ref: '#/components/schemas/MoneyUnit'
+
+        DebitTransaction:
+            type: object
+            additionalProperties: false
+            required:
+                - type
+                - target
+                - amount
+            properties:
+                type:
+                    const: debit
+                target:
+                    $ref: '#/components/schemas/TransactionTarget'
+                amount:
+                    $ref: '#/components/schemas/MoneyUnit'
+
+        ReservationTransaction:
+            type: object
+            additionalProperties: false
+            required:
+                - type
+                - target
+                - amount
+            properties:
+                type:
+                    const: reservation
+                target:
+                    $ref: '#/components/schemas/TransactionTarget'
+                amount:
+                    $ref: '#/components/schemas/MoneyUnit'
+
+        ReleaseTransaction:
+            type: object
+            additionalProperties: false
+            required:
+                - type
+                - target
+                - amount
+            properties:
+                type:
+                    const: release
+                target:
+                    $ref: '#/components/schemas/TransactionTarget'
+                amount:
+                    $ref: '#/components/schemas/MoneyUnit'
+
+        CreditSource:
+            type: object
+            additionalProperties: false
+            required:
+                - provider
+                - reference
+            properties:
+                provider:
+                    enum:
+                        - stripe
+                reference:
+                    type: string
+
+        TransactionTarget:
+            description: |
+                An entity belonging to an account/organisation that funds can be reserved against, transactions applied
+                to, and remaining balance released from.
+            oneOf:
+                - $ref: '#/components/schemas/CampaignHash'
+
+        LineItemResponseModel:
+            type: object
+            additionalProperties: false
+            required:
+                - hash
+                - timestamp
+                - transaction
+            properties:
+                hash:
+                    $ref: '#/components/schemas/LineItemHash'
+                timestamp:
+                    $ref: '#/components/schemas/Timestamp'
+                transaction:
+                    oneOf:
+                        - $ref: '#/components/schemas/CreditTransaction'
+                        - $ref: '#/components/schemas/DebitTransaction'
+                        - $ref: '#/components/schemas/ReservationTransaction'
+
+        LedgerSummaryResponseModel:
+            type: object
+            additionalProperties: false
+            required:
+                - jobs_active
+                - jobs_paused
+                - jobs_expired
+                - budget_total
+                - budget_spent
+                - budget_avg_daily
+                - applications
+                - avg_ctr
+                - avg_cpa
+            properties:
+                jobs_active:
+                    type: integer
+                    description: Number of active jobs
+                jobs_paused:
+                    type: integer
+                    description: Number of paused jobs
+                jobs_expired:
+                    type: integer
+                    description: Number of expired jobs
+                budget_total:
+                    $ref: '#/components/schemas/Money'
+                budget_spent:
+                    $ref: '#/components/schemas/Money'
+                budget_avg_daily:
+                    $ref: '#/components/schemas/Money'
+                applications:
+                    type: integer
+                    description: Number of applications received
+                avg_ctr:
+                    type: number
+                    format: float
+                    description: Average click through rate percentage across all active jobs
+                avg_cpa:
+                    $ref: '#/components/schemas/Money'
+                    description: Average cost per application across all active jobs
+
+        ReservationSummaryResponseModel:
+            type: object
+            additionalProperties: false
+            required:
+                - ledger_hash
+                - campaign_hash
+                - currency
+                - summary
+            properties:
+                ledger_hash:
+                    $ref: '#/components/schemas/LedgerHash'
+                campaign_hash:
+                    $ref: '#/components/schemas/CampaignHash'
+                currency:
+                    $ref: '#/components/schemas/CurrencyCode'
+                summary:
+                    $ref: '#/components/schemas/Summary'
+
+    securitySchemes:
+        BearerAuth:
+            type: http
+            scheme: bearer
+
+security:
+    - BearerAuth: ['admin']

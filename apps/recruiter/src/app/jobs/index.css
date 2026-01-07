@@ -1,0 +1,7 @@
+main {
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+
+    position: relative;
+    flex: 1;
+}

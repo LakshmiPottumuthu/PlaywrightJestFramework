@@ -1,0 +1,76 @@
+openapi: '3.1.0'
+info:
+    version: '1.0.0'
+    title: 'Errors'
+    description: Common spec for API errors.
+
+components:
+    responses:
+        ErrorResponse:
+            description: A JSON object encapsulating error description(s).
+            content:
+                application/json:
+                    schema:
+                        oneOf:
+                            - $ref: '#/components/schemas/ErrorDescription'
+                            - $ref: '#/components/schemas/ErrorDescriptions'
+        ValidationErrorResponse:
+            description: A JSON object encapsulating validation failure(s).
+            content:
+                application/json:
+                    schema:
+                        oneOf:
+                            - $ref: '#/components/schemas/ValidationError'
+                            - $ref: '#/components/schemas/ValidationErrors'
+        UnauthorizedErrorResponse:
+            description: Unauthorized
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/UnauthorizedSchema'
+                    examples:
+                        missing_auth:
+                            summary: Missing authentication
+                            value:
+                                message: Missing authentication
+                        invalid_jwt:
+                            summary: Invalid JWT
+                            value:
+                                message: Invalid JWT token
+
+    schemas:
+        ErrorDescription:
+            description: Text describing an error.
+            type: string
+        ErrorDescriptions:
+            description: Collection of text describing errors.
+            schema:
+                array:
+                    schema:
+                        $ref: '#/components/schemas/ErrorDescription'
+        UnauthorizedSchema:
+            schema:
+                type: object
+                properties:
+                    message:
+                        type: string
+                        description: optional unauthorized access message
+            example:
+                message: Invalid JWT
+
+        ValidationError:
+            description: Describes a failed validation.
+            schema:
+                type: object
+                properties:
+                    field:
+                        description: Field name that failed validation. This should match the request body field name.
+                        type: string
+                    message:
+                        $ref: '#/components/schemas/ErrorDescription'
+        ValidationErrors:
+            description: Collection of validation errors.
+            schema:
+                array:
+                    schema:
+                        $ref: '#/components/schemas/ValidationError'

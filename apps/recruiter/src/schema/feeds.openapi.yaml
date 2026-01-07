@@ -1,0 +1,519 @@
+openapi: 3.1.0
+info:
+    version: '1.0.0'
+    title: 'Feed Configuration API'
+    description: Manage incoming and outgoing feed configuration.
+
+externalDocs:
+    description: Architectural service specification
+    url: https://cv-library.atlassian.net/wiki/spaces/AS/pages/4169039883/Feed+Configuration+Service+Specification
+servers: []
+
+paths:
+    '/feeds':
+        post:
+            operationId: createFeedConfig
+            summary: Create a new feed configuration
+            requestBody:
+                $ref: '#/components/requestBodies/CreateFeedRequest'
+            responses:
+                '201':
+                    $ref: '#/components/responses/FeedResponse'
+                '400':
+                    description: Bad Request - Invalid input data
+                '401':
+                    description: Unauthorized
+        get:
+            operationId: listFeedConfigs
+            summary: List all feed configurations
+            parameters:
+                - $ref: '#/components/parameters/Account'
+                - $ref: '#/components/parameters/State'
+            responses:
+                '200':
+                    $ref: '#/components/responses/FeedListResponse'
+                '401':
+                    description: Unauthorized
+
+    '/feeds/incoming':
+        get:
+            operationId: listIncomingFeedConfigs
+            summary: List all incoming feed configurations
+            parameters:
+                - $ref: '#/components/parameters/Account'
+                - $ref: '#/components/parameters/State'
+            responses:
+                '200':
+                    $ref: '#/components/responses/FeedListResponse'
+                '401':
+                    description: Unauthorized
+
+    '/feeds/outgoing':
+        get:
+            operationId: listOutgoingFeedConfigs
+            summary: List all outgoing feed configurations
+            parameters:
+                - $ref: '#/components/parameters/Account'
+                - $ref: '#/components/parameters/State'
+            responses:
+                '200':
+                    $ref: '#/components/responses/FeedListResponse'
+                '401':
+                    description: Unauthorized
+
+    '/feeds/{feed_hash}':
+        parameters:
+            - name: feed_hash
+              in: path
+              required: true
+              schema:
+                  type: string
+        get:
+            operationId: getFeedConfig
+            summary: Retrieve a feed configuration by its hash
+            responses:
+                '200':
+                    $ref: '#/components/responses/FeedResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Feed configuration not found
+        put:
+            operationId: updateFeedConfig
+            summary: Update an existing feed configuration
+            requestBody:
+                $ref: '#/components/requestBodies/UpdateFeedRequest'
+            responses:
+                '200':
+                    $ref: '#/components/responses/FeedResponse'
+                '400':
+                    description: Bad Request - Invalid input data
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Feed configuration not found
+        delete:
+            operationId: deleteFeedConfig
+            summary: Delete a feed configuration by its hash
+            responses:
+                '204':
+                    description: Feed configuration deleted successfully
+                '404':
+                    description: Feed configuration not found
+                '401':
+                    description: Unauthorized
+
+    '/feeds/{feed_hash}/evaluate':
+        parameters:
+            - name: feed_hash
+              in: path
+              required: true
+              schema:
+                  type: string
+        get:
+            operationId: evaluateFeed
+            summary: |
+                Perform a dry run evaluation of the feed configuration. This is a synchronous
+                operation that simulates processing the feed without making any actual changes.
+            responses:
+                '200':
+                    $ref: '#/components/responses/EvaluationResultResponse'
+
+    '/file/evaluate':
+        post:
+            operationId: evaluateFeedFile
+            summary: |
+                Perform an evaluation of a feed file upload. This is a synchronous
+                operation that fetches and decomposes the feed file to identify the
+                attributes of the jobs contained within.
+            requestBody:
+                $ref: '#/components/requestBodies/FileEvaluationRequest'
+            responses:
+                '200':
+                    $ref: '#/components/responses/FileEvaluationResponse'
+                '401':
+                    description: Unauthorized
+
+components:
+    schemas:
+        EvaluationResult:
+            type: object
+            properties:
+                feed_hash:
+                    type: string
+                    description: Hash of the evaluated feed configuration.
+                total_jobs:
+                    type: integer
+                    description: Total number of jobs processed during evaluation.
+                matched_jobs:
+                    type: integer
+                    description: Number of jobs that matched the feed filters.
+                errors:
+                    type: array
+                    items:
+                        type: string
+                    description: List of errors encountered during evaluation, if any.
+                samples:
+                    type: array
+                    items:
+                        type: object
+                        description: Sample job data processed during evaluation.
+                        additionalProperties: true
+                    description: Sample jobs processed during evaluation.
+
+        FeedCommon:
+            type: object
+            properties:
+                account_hash:
+                    type: string
+                    pattern: '^account\.[A-Za-z0-9]{27}$'
+                    description: Account associated with the feed configuration.
+                name:
+                    type: string
+                    description: Name of the feed configuration.
+                description:
+                    type: string
+                    description: Description of the feed configuration.
+                state:
+                    $ref: '#/components/schemas/State'
+                schedule:
+                    $ref: '#/components/schemas/Schedule'
+                filters:
+                    $ref: '#/components/schemas/Filters'
+            required:
+                - account_hash
+                - name
+                - schedule
+                - filters
+
+        FeedIdentifier:
+            type: object
+            properties:
+                hash:
+                    type: string
+                    pattern: '^feed\.[A-Za-z0-9]{27}$'
+                    description: Unique identifier for the feed configuration.
+            required:
+                - hash
+
+        FeedIncoming:
+            allOf:
+                - $ref: '#/components/schemas/FeedCommon'
+                - $ref: '#/components/schemas/FeedSource'
+                - type: object
+                  properties:
+                      direction:
+                          type: string
+                          const: import
+                          description: Direction of the feed, fixed to "import" for this schema.
+                      mapping:
+                          $ref: '#/components/schemas/Mapping'
+                  required:
+                      - mapping
+
+        FeedOutgoing:
+            allOf:
+                - $ref: '#/components/schemas/FeedCommon'
+                - type: object
+                  properties:
+                      direction:
+                          type: string
+                          const: export
+                          description: Direction of the feed, fixed to "export" for this schema.
+                      destination:
+                          type: string
+                          description: Name of the feed file to write to store.
+                  required:
+                      - destination
+
+        FeedSource:
+            type: object
+            description: Source configuration for incoming feeds.
+            properties:
+                url:
+                    type: string
+                    format: uri
+                    description: URL of the feed source.
+                root_path:
+                    type: string
+                    description: |
+                        The root path within the feed file where job entries can be found. This
+                        is typically an X-Path expression that points to the collection of job
+                        entries in the feed file.
+                authentication:
+                    type: ['object', 'null']
+                    description: Authentication details for accessing the feed source.
+                    properties:
+                        type:
+                            type: string
+                            description: Type of authentication (e.g., "basic", "bearer").
+                        credentials:
+                            type: object
+                            description: Credentials required for authentication.
+                            additionalProperties:
+                                type: string
+                searchable:
+                    type: boolean
+                    description: Indicates if jobs ingested from this feed are searchable.
+            required:
+                - url
+                - searchable
+
+        FileEvaluationResult:
+            type: object
+            properties:
+                attributes:
+                    type: object
+                    description: |
+                        Attributes identified in the feed file. This is presented as a map
+                        where keys are X-Path attribute names and values are their data
+                        types. If the feed conforms to a known standard schema, this list
+                        of attributes should still be populated to maintain consistency.
+                    additionalProperties:
+                        type: string
+                    examples:
+                        - basic:
+                              value:
+                                  id: integer
+                                  title: string
+                                  description: string
+                                  location.latitude: float
+                                  location.longitude: float
+                        - extended:
+                              value:
+                                  id: integer
+                                  title: string
+                                  description: string
+                                  location.latitude: float
+                                  location.longitude: float
+                                  salary.min: float
+                                  salary.max: float
+                                  salary.currency: string
+                samples:
+                    type: array
+                    items:
+                        type: object
+                        description: Sample job data identified in the feed file.
+                        additionalProperties: true
+                    description: |
+                        Sample job data identified in the feed file. These values should be
+                        keyed by the X-Path attribute names as identified in the Attributes
+                        section.
+                standard:
+                    type: boolean
+                    description: Indicates if the feed file conforms to a standard schema.
+                total_jobs:
+                    type: integer
+                    description: Total number of jobs identified in the feed file.
+
+        Filters:
+            type: object
+            description: Filters to apply when selecting jobs for or from a feed.
+            properties:
+                contract:
+                    type: array
+                    items:
+                        type: string
+                    description: List of contract types to filter by (e.g., "permanent", "contract").
+                location:
+                    type: array
+                    items:
+                        type: string
+                    description: List of location hashes to match.
+                billing_model:
+                    type: array
+                    items:
+                        type: string
+                    description: List of billing models to filter by (e.g., "CPC", "CPA").
+                keywords:
+                    type: array
+                    items:
+                        type: string
+                    description: List of keywords to match in job titles or descriptions.
+
+        Mapping:
+            type: object
+            description: |
+                Mapping configuration for feed data transformation, this is a Map string
+                values which describe how to map values from one structure to specific
+                fields in another structure. For example:
+
+                ```json
+                {
+                  "job_id": "${job.poster.ref}",
+                  "applicant.source": "cv-library",
+                  "applicant.name": "${candidate.name}",
+                  "applicant.email": "${candidate.email}",
+                }
+                ```
+
+                The above configuration maps the `job_id` field to the job poster's
+                reference, sets a static value for `applicant.source`, and maps the
+                candidate's name and email to the respective fields.
+
+                A more complex mapping could involve transformations or aggregations,
+                depending on the capabilities of the system processing the mapping. For
+                example:
+
+                ```json
+                {
+                  "Authentication": "bearer env(STEP_API_${job.poster.id}_KEY)"
+                }
+                ```
+
+                The above example demonstrates how to set an `Authentication` field
+                using an environment variable that incorporates the job poster's ID.
+                This is processed by first taking the job poster's ID from the job data,
+                then constructing the environment variable name, and finally retrieving
+                the value from the environment.
+
+                For more information see https://cv-library.atlassian.net/wiki/spaces/AS/pages/3865510016/Application+Service+-+Mapping+and+Parsing
+            additionalProperties:
+                type: string
+
+        State:
+            description: |
+                The state of the feed configuration. When created, the feed configuration
+                is in "draft" state until it is published or deleted. Once published, the
+                feed configuration is immutable until deleted.
+            type: string
+            enum:
+                - draft
+                - published
+
+        Schedule:
+            description: |
+                Schedule configuration for feed processing. This defines how often the
+                feed should be processed, either for ingestion or distribution. Must be
+                specified using either a specific time and interval, or a cron expression.
+            oneOf:
+                - type: object
+                  properties:
+                      interval:
+                          type: string
+                          description: Interval for feed processing (e.g., "daily", "hourly").
+                      time:
+                          type: string
+                          format: time
+                          description: Specific time of day for feed processing (e.g., "14:00:00").
+                  required:
+                      - interval
+                      - time
+                - type: object
+                  properties:
+                      cron:
+                          type: string
+                          description: Cron expression for custom scheduling.
+                  required:
+                      - cron
+
+    parameters:
+        Account:
+            in: query
+            name: account
+            description: |
+                Filter feed configurations by account hash
+            required: false
+            schema:
+                type: string
+                pattern: '^account\.[A-Za-z0-9]{27}$'
+
+        State:
+            in: query
+            name: state
+            description: |
+                Filter feed configurations by state
+            required: false
+            schema:
+                $ref: '#/components/schemas/State'
+
+    requestBodies:
+        CreateFeedRequest:
+            description: Feed configuration to create
+            required: true
+            content:
+                application/json:
+                    schema:
+                        oneOf:
+                            - $ref: '#/components/schemas/FeedIncoming'
+                            - $ref: '#/components/schemas/FeedOutgoing'
+
+        UpdateFeedRequest:
+            description: Feed configuration to update
+            required: true
+            content:
+                application/json:
+                    schema:
+                        oneOf:
+                            - $ref: '#/components/schemas/FeedIncoming'
+                            - $ref: '#/components/schemas/FeedOutgoing'
+
+        FileEvaluationRequest:
+            description: Feed file to evaluate
+            required: true
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        properties:
+                            url:
+                                type: string
+                                description: The URL of the feed file to be evaluated.
+                            root_path:
+                                type: string
+                                description: |
+                                    The root path within the feed file where job entries can be found. This
+                                    is typically an X-Path expression that points to the collection of job
+                                    entries in the feed file.
+                        required:
+                            - url
+                            - root_path
+
+    responses:
+        EvaluationResultResponse:
+            description: Evaluation result response
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/EvaluationResult'
+
+        FileEvaluationResponse:
+            description: File evaluation result response
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/FileEvaluationResult'
+
+        FeedResponse:
+            description: Feed configuration response
+            content:
+                application/json:
+                    schema:
+                        allOf:
+                            - $ref: '#/components/schemas/FeedIdentifier'
+                        oneOf:
+                            - $ref: '#/components/schemas/FeedIncoming'
+                            - $ref: '#/components/schemas/FeedOutgoing'
+
+        FeedListResponse:
+            description: List of feed configurations
+            content:
+                application/json:
+                    schema:
+                        type: array
+                        items:
+                            allOf:
+                                - $ref: '#/components/schemas/FeedIdentifier'
+                            oneOf:
+                                - $ref: '#/components/schemas/FeedIncoming'
+                                - $ref: '#/components/schemas/FeedOutgoing'
+
+    securitySchemes:
+        BearerAuth:
+            type: http
+            scheme: bearer
+
+security:
+    - BearerAuth:
+          - user
+          - admin

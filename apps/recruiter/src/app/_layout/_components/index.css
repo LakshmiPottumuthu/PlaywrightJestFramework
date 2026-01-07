@@ -1,0 +1,5 @@
+:where([role='dialog'].not-dark) {
+    border-color: unset;
+    background-color: unset;
+    box-shadow: none !important;
+}

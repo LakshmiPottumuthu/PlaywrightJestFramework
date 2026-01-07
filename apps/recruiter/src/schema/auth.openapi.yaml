@@ -1,0 +1,1033 @@
+openapi: '3.1.0'
+info:
+    version: '1.0.0'
+    title: 'Authentication API'
+    description: Authenticate Users and provide access tokens.
+
+servers:
+    - url: 'http://auth.test'
+      description: Local Development server.
+    - url: 'https://authentication.eks-staging.resume-library.com'
+      description: Staging server.
+    - url: 'https://authentication.eks.resume-library.com'
+      description: Production server.
+
+tags:
+    - name: Infrastructure
+      description: Operational endpoints not providing direct functionality
+    - name: Users
+      description: User Details and Management
+    - name: Authorisation
+      description: Login, logout, token exchange, account recovery
+
+paths:
+    /:
+        get:
+            operationId: listUsers
+            summary: Find users on the platform
+            description: |
+                While this returns a list, only email search is implemented for now. For email search this endpoint should
+                return either 1 or 0 results. If email address is missing, we will return a 406.
+            tags:
+                - Users
+            parameters:
+                - in: query
+                  name: user_email
+                  schema:
+                      type: string
+                      format: email
+                  required: true
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/UserListResponse'
+                '406':
+                    description: Invalid search criteria
+                    $ref: './openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+        post:
+            operationId: registerUser
+            summary: Register a new user on the platform.
+            tags:
+                - Users
+            parameters:
+                - in: query
+                  name: partner_name
+                  schema:
+                      type: string
+                  required: false
+                  description: An optional partner name string for use in welcome emails
+            requestBody:
+                $ref: '#/components/requestBodies/UserRegistrationRequest'
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/UserResponse'
+                '406':
+                    description: Not Acceptable
+                    $ref: './openapi/greensite/core/errors.yaml#/components/responses/ErrorResponse'
+                '500':
+                    description: Server Error
+                    $ref: './openapi/greensite/core/errors.yaml#/components/responses/ErrorResponse'
+    /admin/user:
+        post:
+            operationId: adminCreateUser
+            summary: Register a new user on the platform (admin only)
+            description: |
+                Admin-only endpoint to create a new user without triggering notifications or side-effects. This creates users without passwords - they'll set one later via password reset flow.
+
+                 *Primary Use Case:* System-driven creation for features like the "Logged Out Job Alert Module," where a user record is needed to save data, but the standard registration flow with welcome emails would be inappropriate.
+                 *Key Behavior:* No events, notifications, or emails are triggered. This is a silent user creation.
+            tags:
+                - Authorisation
+            requestBody:
+                description: A JSON object describing a new user to be created by admin (without password)
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/UserAdminCreation'
+                        examples:
+                            admin_create_user:
+                                summary: Create a user without password
+                                value:
+                                    name: Ann Chovey
+                                    email: ann.chovey@example.com
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/UserResponse'
+                '401':
+                    description: Unauthorized
+                    $ref: './openapi/greensite/core/errors.yaml#/components/responses/UnauthorizedErrorResponse'
+                '406':
+                    description: Not Acceptable
+                    $ref: './openapi/greensite/core/errors.yaml#/components/responses/ErrorResponse'
+                '500':
+                    description: Server Error
+                    $ref: './openapi/greensite/core/errors.yaml#/components/responses/ErrorResponse'
+    /{user_hash}:
+        get:
+            operationId: getUser
+            summary: Fetch a user object for a given hash
+            tags:
+                - Users
+            parameters:
+                - in: path
+                  name: user_hash
+                  schema:
+                      type: string
+                  required: true
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/UserResponse'
+                '404':
+                    description: Not Found
+        post:
+            operationId: postUser
+            summary: Update user profile and account
+            description: |
+                Enables a user to make certain account-level changes including:
+
+                 - Updating their user name
+                 - Updating their password
+                 - Updating their email address
+
+                Changes made to the user record here trigger a `user_updated` event with the updated account information.
+
+                ## On password updates
+
+                Password resets flows can be initiated by calling `startPasswordReset` and then completed here.
+
+                ## On email updates
+
+                There is currently no email address verification flow for email changes. See 
+                [this solution design](https://cv-library.atlassian.net/wiki/spaces/AS/pages/3743088643/Solution+Design+Allow+Candidate+Email+Updates+Unverified)
+                for more context.
+            tags:
+                - Users
+            parameters:
+                - in: path
+                  name: user_hash
+                  schema:
+                      type: string
+                  required: true
+            requestBody:
+                $ref: '#/components/requestBodies/UserUpdateRequest'
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/UserResponse'
+                '404':
+                    description: Not Found
+                '401':
+                    description: Unauthorized
+                    $ref: './openapi/greensite/core/errors.yaml#/components/responses/UnauthorizedErrorResponse'
+                '406':
+                    description: Not Acceptable
+                    $ref: './openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+        patch:
+            operationId: patchUser
+            summary: |
+                Patches values on a user which would normally be immutable and therefor not allowed to be updated. This is
+                useful for adding a candidate hash to a user who was created without one, for example during a signup flow.
+            tags:
+                - Users
+            parameters:
+                - in: path
+                  name: user_hash
+                  schema:
+                      type: string
+                  required: true
+            requestBody:
+                $ref: '#/components/requestBodies/UserPatchRequest'
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/UserResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+                '406':
+                    description: Not Acceptable
+                    $ref: './openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+    /exists:
+        post:
+            operationId: userExists
+            summary: Check if a user exists already based on email.
+            description: |
+                This endpoint is used by the registration journey, and also re-registration and co-registration flows.
+
+                When requested with an admin-token, the `last_activity` field is made available so that co-reg can determine
+                whether an incoming candidate record should be reattributed to the new affiliate.
+
+                For anonymous users, `last_activity` should not be present to minimise exposed candidate information.
+            tags:
+                - Users
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - email
+                            properties:
+                                email:
+                                    type: string
+                                    format: email
+            security: []
+            responses:
+                '200':
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        const: User Exists
+                                    last_activity:
+                                        $ref: '#/components/schemas/LastActivityTimestamp'
+                            examples:
+                                admin_response:
+                                    summary: Requested with admin token, user found
+                                    value:
+                                        message: User Exists
+                                        last_activity: 2025-06-13T16:17:22.778Z
+                                anon_response:
+                                    summary: Requested without token, user found
+                                    value:
+                                        message: User Exists
+                '404':
+                    description: Not Found
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        const: User Does Not Exist
+    /forgotten:
+        post:
+            operationId: startPasswordReset
+            summary: Starts a password reset.
+            tags:
+                - Authorisation
+            requestBody:
+                $ref: '#/components/requestBodies/ForgottenRequest'
+            responses:
+                '200':
+                    description: OK
+                '404':
+                    description: Not Found
+    /jwks:
+        get:
+            operationId: fetchJwks
+            summary: Fetch JSON Web Key Set
+            tags:
+                - Authorisation
+            description: Retrieve the JSON Web Key Set (JWKS) containing public keys used for verifying JSON Web Tokens (JWTs).
+            responses:
+                '200':
+                    description: A JSON Web Key Set (JWKS)
+                    $ref: '#/components/responses/JSONWebKeySet'
+    /login:
+        post:
+            operationId: login
+            tags:
+                - Authorisation
+            summary: Login a user with a username and password
+            requestBody:
+                $ref: '#/components/requestBodies/LoginRequest'
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/LoginResponse'
+                '401':
+                    description: Unauthorized
+                    headers:
+                        X-Migration-Fallback:
+                            description: >
+                                Returned when login fails for a migrated user
+                                **and the request is authenticated with an admin JWT**.
+                                Value is `true` to tell the client to attempt legacy authentication.
+                            schema:
+                                type: boolean
+                    $ref: './openapi/greensite/core/errors.yaml#/components/responses/ErrorResponse'
+                '404':
+                    description: Not Found
+    /login/social:
+        post:
+            operationId: socialLogin
+            summary: Login a user with an auth code from Cognito
+            tags:
+                - Authorisation
+            description: |
+                This endpoint exchanges an auth code from Cognito's Hosted OAuth UI for a JWT by calling the
+                [Token Endpoint](https://docs.aws.amazon.com/cognito/latest/developerguide/token-endpoint.html).
+
+                Note that when logging in with a social identity not yet present in the auth service, a user will
+                be created automatically.
+            requestBody:
+                $ref: '#/components/requestBodies/SocialLoginRequest'
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/LoginResponse'
+                '401':
+                    description: Unauthorized
+                    $ref: './openapi/greensite/core/errors.yaml#/components/responses/ErrorResponse'
+    /logout:
+        post:
+            operationId: logout
+            summary: Logout a user by expiring their token. If the token given is already expired just ignore the request.
+            tags:
+                - Authorisation
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                '401':
+                    description: Unauthorized
+                    $ref: './openapi/greensite/core/errors.yaml#/components/responses/ErrorResponse'
+    /valid:
+        get:
+            operationId: checkTokenValidity
+            summary: |
+                This endpoint checks if a token is still valid. This endpoint is passed a token, if the token has expired but we
+                have an active refresh token, we should refresh the token so it can continue to be used, if we don't have a
+                valid refresh token we should return a 401 to inform the requester they need to login again. The `force_refresh`
+                query param is optional and if set to true we will refresh the token if it is refreshable.
+            tags:
+                - Authorisation
+            parameters:
+                - in: query
+                  name: force_refresh
+                  schema:
+                      type: boolean
+                  description: If true, we will refresh the token if it is refreshable.
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/LoginResponse'
+                '201':
+                    description: New token issued
+                    $ref: '#/components/responses/LoginResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+    /{user_hash}/token:
+        get:
+            operationId: generateLoginToken
+            summary: End point for generating LoginToken for a user based on either passed JWT or `token` query param. Query param `token` will take priority here. The JWT for this endpoint should be an admin JWT (This JWT is optional and a Token can be passed instead in the URL)
+            tags:
+                - Authorisation
+            parameters:
+                - in: path
+                  name: user_hash
+                  required: true
+                  schema:
+                      type: string
+                  description: The hash of the user to generate a token for.
+                - in: query
+                  name: token
+                  required: false
+                  schema:
+                      type: string
+                  description: Optional admin token to allow creation without a valid JWT.
+            security:
+                - BearerAuth: [candidate, admin]
+            responses:
+                '201':
+                    description: Created
+                    $ref: '#/components/responses/TokenResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+    /token/swap:
+        get:
+            operationId: swapToken
+            summary: Returns a JWT as if the user had been fully logged in. This uses a CUSTOM_AUTH flow in cognito.
+            tags:
+                - Authorisation
+            parameters:
+                - in: query
+                  name: token
+                  required: true
+                  schema:
+                      type: string
+                  description: The token to swap for a JWT.
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/LoginResponse'
+                '404':
+                    description: Not Found
+                '406':
+                    description: Missing Token
+                '410':
+                    description: Expired Token
+    /token:
+        get:
+            operationId: generateLoginTokenFromEmail
+            summary: End point for generating LoginToken for a user based on email address or. Query param should take priority here when validating the auth of the request. Endpoint requires an admin JWT.
+            tags:
+                - Authorisation
+            parameters:
+                - in: query
+                  name: email
+                  required: true
+                  schema:
+                      type: string
+                  description: Email address for the user
+                - in: query
+                  name: token
+                  required: false
+                  schema:
+                      type: string
+                  description: Optional admin token to allow creation without a valid JWT.
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '201':
+                    description: Created
+                    $ref: '#/components/responses/TokenResponse'
+                '401':
+                    description: Unauthorized
+                '404':
+                    description: Not Found
+    /token/verify:
+        get:
+            operationId: verifyToken
+            summary: Verifies that a login token passed was issued by the authentication service. This endpoint returns the `user.hash` of a user if the token is valid. This is used by the Settings Service to handle authentication for unsubscribing the user from emails.
+            tags:
+                - Authorisation
+            parameters:
+                - in: query
+                  name: token
+                  required: false
+                  schema:
+                      type: string
+                  description: Token to be validated.
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/TokenResponse'
+                '404':
+                    description: Not Found
+                '406':
+                    description: Missing Token
+                    $ref: './openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+                '410':
+                    description: Expired Token
+
+    /migrate:
+        post:
+            operationId: migrateUser
+            summary: |
+                Create a new user with additional data only allowed during migration.
+            tags:
+                - Users
+            parameters:
+                - in: query
+                  name: partner_name
+                  schema:
+                      type: string
+                  required: false
+                  description: An optional partner name string for use in welcome emails
+                - in: query
+                  name: inactive
+                  schema:
+                      type: boolean
+                  required: false
+                  description: |
+                      When set, skips calls to cognito. This is for AWS cost management in the User Migration Proxy
+                      background migration process - the data will be synced manually by CSV by the data team.
+
+                      https://cv-library.atlassian.net/browse/PROD-22165
+            requestBody:
+                $ref: '#/components/requestBodies/UserMigrationRequest'
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/UserResponse'
+                '401':
+                    description: Unauthorized
+                    $ref: './openapi/greensite/core/errors.yaml#/components/responses/UnauthorizedErrorResponse'
+                '406':
+                    description: Not Acceptable
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+
+    /migrate/{user_hash}:
+        put:
+            operationId: updateMigratedUser
+            summary: |
+                Used to update a migrated user's password, in the case where we are
+                waiting for them to enter the correct one. Don't use this for
+                the forgotten password flow.
+            tags:
+                - Users
+            parameters:
+                - in: path
+                  name: user_hash
+                  schema:
+                      type: string
+                  required: true
+                  description: The unique hash identifier for the user
+            requestBody:
+                $ref: '#/components/requestBodies/UserUpdateRequest'
+            security:
+                - BearerAuth: [admin]
+            responses:
+                '200':
+                    description: OK
+                    $ref: '#/components/responses/UserResponse'
+                '401':
+                    description: Unauthorized
+                    $ref: './openapi/greensite/core/errors.yaml#/components/responses/UnauthorizedErrorResponse'
+                '404':
+                    description: Not Found
+                '406':
+                    description: Not Acceptable
+                    $ref: './openapi/greensite/core/errors.yaml#/components/responses/ValidationErrorResponse'
+
+components:
+    requestBodies:
+        LoginRequest:
+            description: A JSON object encapsulating a login request.
+            required: true
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Login'
+                    examples:
+                        email_password:
+                            summary: Login with an email and password
+                            value:
+                                email: ann.chovey@example.com
+                                password: b,4L1%2$!T#{3,2h/L}>
+        ForgottenRequest:
+            description: A JSON object encapsulating a password reset request.
+            required: true
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        required:
+                            - email
+                        properties:
+                            email:
+                                type: string
+                                format: email
+                    examples:
+                        forgotten_password:
+                            summary: Request password reset with email
+                            value:
+                                email: ann.chovey@example.com
+        SocialLoginRequest:
+            description: A JSON object encapsulating a social login request (with code from Cognito).
+            required: true
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/SocialLogin'
+                    examples:
+                        social_login:
+                            summary: Login with a social auth code
+                            description: |
+                                This request should return a JWT representing a federated user from Cognito
+                            value:
+                                social_auth_code: 02f4a789-a619-4438-bb90-9e9cc1b6e635
+                                redirect_uri: https://resume-library.com/authenticated-callback
+        UserRegistrationRequest:
+            description: A JSON object describing a new registering user.
+            required: true
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/UserRegistration'
+                    examples:
+                        email_password:
+                            summary: Register with an email and password
+                            value:
+                                name: Ann Chovey
+                                email: ann.chovey@example.com
+                                password: b,4L1%2$!T#{3,2h/L}>
+        UserUpdateRequest:
+            description: A JSON object describing a user update.
+            required: true
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/UserUpdate'
+                    examples:
+                        update_name:
+                            summary: Update a user's name
+                            value:
+                                name: Ann Chovey
+                        update_email:
+                            summary: Update a user's email address
+                            value:
+                                email: ann.chovey@example.com
+                        update_password:
+                            summary: Update a user's password
+                            value:
+                                password: eNtNIoncEnsTrOntEnEMoniev
+        UserPatchRequest:
+            description: A JSON object describing a user update.
+            required: true
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/UserPatch'
+        UserMigrationRequest:
+            description: A JSON object describing a user migration request with legacy system data.
+            required: true
+            content:
+                application/json:
+                    schema:
+                        allOf:
+                            - $ref: '#/components/schemas/UserRegistration'
+                            - $ref: '#/components/schemas/UserMigrationData'
+                    examples:
+                        migration_example:
+                            summary: Migrate a user with legacy data
+                            value:
+                                name: 'My Name2'
+                                email: 'email_02@gb.uk'
+                                password: 'PasswOrd!'
+                                legacy_user_id: 'asdasdasdasdasdasdasdasd'
+                                platform: 'cv-library'
+                                created_at: '2024-01-15 10:30:00'
+                                updated_at: '2024-01-15 10:30:00'
+
+    responses:
+        JSONWebKeySet:
+            description: A JSON Web Key Set (JWKS)
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/jwks'
+        LoginResponse:
+            description: A JSON object describing a login response.
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/JWT'
+        TokenResponse:
+            description: A JSON object describing a token response.
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Token'
+        UserResponse:
+            description: A JSON object describing a User.
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/User'
+        UserListResponse:
+            description: A JSON object describing a list of users.
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/UserList'
+        AssociateFederatedIdentityResponse:
+            description: A JSON object describing a successful association
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/JWT'
+
+    schemas:
+        Login:
+            type: object
+            properties:
+                email:
+                    description: The email address of the user you wish to login.
+                    type: string
+                password:
+                    description: The password of the user.
+                    type: string
+            required:
+                - email
+                - password
+        SocialLogin:
+            type: object
+            required:
+                - social_auth_code
+                - redirect_uri
+            properties:
+                social_auth_code:
+                    description: A code returned from the Social SSO flow from Cognito
+                    type: string
+                redirect_uri:
+                    type: string
+                    description: The redirect URI sent with the initial authorization_code OAuth2.0 request.
+        jwks:
+            type: object
+            properties:
+                keys:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/jwk'
+        jwk:
+            type: object
+            required:
+                - kty
+                - kid # According to spec, kid is OPTIONAL but we need it to identify the key.
+            properties:
+                kty:
+                    type: string
+                    description: Key type
+                    example: RSA
+                kid:
+                    type: string
+                    description: Key ID
+                    example: 1b94c
+                use:
+                    type: string
+                    description: Key usage (sig or enc)
+                    example: sig
+                alg:
+                    type: string
+                    description: Algorithm
+                    example: RS256
+                n:
+                    type: string
+                    description: RSA public key modulus
+                    example: '0vx7agoebGcQSuuPiLJXZptN29nnd1NH...'
+                e:
+                    type: string
+                    description: RSA public key exponent
+                    example: AQAB
+                x5c:
+                    type: array
+                    description: X.509 Certificate Chain
+                    items:
+                        type: string
+                    example:
+                        - 'MIIDQzCCAqygAwIBAgIJAIBAT5FGDP57MA0GCSqGSIb3DQEBCwUAMHwxCzAJBgNVBAYTAk...'
+                x5t:
+                    type: string
+                    description: X.509 Certificate SHA-1 Thumbprint
+                    example: '1b94c'
+                x5t#S256:
+                    type: string
+                    description: X.509 Certificate SHA-256 Thumbprint
+                    example: 'a1b2c3d4e5f6...'
+                x5u:
+                    type: string
+                    description: URL of the X.509 Certificate
+                    format: uri
+                    example: 'https://example.com/cert.pem'
+                d:
+                    type: string
+                    description: RSA private exponent
+                    example: 'MIGHAoGBALbp1AMu5LtY7Q7TPzFhr1OcK8W/vEx...'
+                p:
+                    type: string
+                    description: RSA secret prime factor
+                    example: '7wYOFCj4xe5sq0gCllmU1iDde...'
+                q:
+                    type: string
+                    description: RSA secret prime factor
+                    example: 'uww9lCn/Wbz1Nw'
+                dp:
+                    type: string
+                    description: RSA private key CRT exponent
+                    example: 'wn9sqwBKPefJcF5U'
+                dq:
+                    type: string
+                    description: RSA private key CRT exponent
+                    example: 'AVgUde3wJ5RrO4/'
+                qi:
+                    type: string
+                    description: RSA private key CRT coefficient
+                    example: 'sXchmGgZZfqI'
+                crv:
+                    type: string
+                    description: Curve name
+                    example: 'P-256'
+                x:
+                    type: string
+                    description: X coordinate for the elliptic curve point
+                    example: 'f83OJ3D2xFEVz'
+                y:
+                    type: string
+                    description: Y coordinate for the elliptic curve point
+                    example: 'x_FEzRu9rbgE'
+        JWT:
+            type: object
+            properties:
+                token:
+                    description: Their JWT
+                    type: string
+                user_hash:
+                    description: Unique user hash for the user whom the token is assigned to.
+                    type: string
+                expires:
+                    description: The datetime the token expires.
+                    type: string
+                last_activity:
+                    $ref: '#/components/schemas/LastActivityTimestamp'
+            required:
+                - token
+                - user_hash
+                - last_activity
+        Token:
+            type: object
+            properties:
+                token:
+                    description: Login Token generated by the auth service which allows for soft-login actions.
+                    type: string
+                    minLength: 100
+                created_at:
+                    description: When the token was created.
+                    type: string
+                expires_at:
+                    description: When the token expires.
+                    type: string
+                user_hash:
+                    description: Unique user hash for the user the token is assigned to.
+                    type: string
+                legacy_user_id:
+                    description: Unique user_id for the legacy monolith.
+                    type: string
+            required:
+                - token
+                - created_at
+                - expires_at
+                - user_hash
+        User:
+            type: object
+            properties:
+                user_hash:
+                    description: Their generated user hash.
+                    type: string
+                name:
+                    description: Their full name
+                    type: string
+                email:
+                    description: Their unique email address
+                    type: string
+                email_valid:
+                    description: A boolean value to let us know if we have a password or not.
+                    type: boolean
+                force_password_change_by:
+                    description: An optional value for when password should be changed by, past and null both mean change now.
+                    type: string
+                    nullable: true
+                force_password_change:
+                    description: True if you must force the user to change their password.
+                    type: boolean
+                permissions:
+                    description: An array of permissions
+                    type: array
+                    items:
+                        type: string
+                platform:
+                    description: An optional platform value.
+                    type: string
+                last_login:
+                    type: string
+                    nullable: true
+                    format: date-time
+                    description: Last login date time
+            required:
+                - user_hash
+                - name
+                - email
+                - force_password_change_by
+                - force_password_change
+        UserList:
+            type: array
+            items:
+                $ref: '#/components/schemas/User'
+        UserRegistration:
+            description: Describes a registering User.
+            type: object
+            properties:
+                name:
+                    description: Their full name
+                    type: string
+                email:
+                    description: Their unique email address
+                    type: string
+                password:
+                    description: An optional password for the user, users without password will have to set one before logging in.
+                    type: string
+                force_password_change:
+                    description: True if you must force the user to change their password.
+                    type: boolean
+                force_password_change_by:
+                    description: An optional value for when password should be changed by, past and null both mean change now.
+                    type: string
+                platform:
+                    description: An optional platform value.
+                    type: string
+            required:
+                - name
+                - email
+        UserAdminCreation:
+            description: Describes a user to be created by admin without password.
+            type: object
+            properties:
+                name:
+                    description: Their full name
+                    type: string
+                email:
+                    description: Their unique email address
+                    type: string
+                force_password_change:
+                    description: True if you must force the user to change their password.
+                    type: boolean
+                force_password_change_by:
+                    description: An optional value for when password should be changed by, past and null both mean change now.
+                    type: string
+                platform:
+                    description: An optional platform value.
+                    type: string
+            required:
+                - name
+                - email
+        UserUpdate:
+            description: Describes a User update payload.
+            type: object
+            properties:
+                name:
+                    description: Their full name
+                    type: string
+                email:
+                    description: Their new email address
+                    type: string
+                    format: email
+                password:
+                    description: An optional password for the user, users without password will have to set one before logging in.
+                    type: string
+                force_password_change:
+                    description: True if you must force the user to change their password.
+                    type: boolean
+                force_password_change_by:
+                    description: An optional value for when password should be changed by, past and null both mean change now.
+                    type: string
+        UserPatch:
+            description: Describes a User patch payload.
+            type: object
+            properties:
+                candidate_hash:
+                    description: |
+                        An optional candidate hash to add to the custom claims for the User.
+                    type: string
+                    nullable: true
+        LastActivityTimestamp:
+            description: |
+                This field is a representation of when a user last interacted with the site, either by logging in
+                or having just registered. It returns the last_login field if set, falling back the `created_at` timestamp.
+            type: string
+            format: date-time
+        UserMigrationData:
+            description: Extra fields only allowed during migration
+            type: object
+            properties:
+                legacy_user_id:
+                    description: ID for this user on the CVL legacy platform
+                    type: string
+                created_at:
+                    description: User creation date in Y-m-d H:i:s format
+                    type: string
+                    pattern: '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$'
+                    example: '2024-01-15 10:30:00'
+                updated_at:
+                    description: User last update date in Y-m-d H:i:s format
+                    type: string
+                    pattern: '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$'
+                    example: '2024-01-15 10:30:00'
+            required:
+                - legacy_user_id
+
+    securitySchemes:
+        ApiKey:
+            type: apiKey
+            in: header
+            name: X-Api-Key
+        BearerAuth:
+            type: http
+            scheme: bearer
+
+security:
+    - ApiKey: []
+    - BearerAuth:
+          - candidate
+          - admin
